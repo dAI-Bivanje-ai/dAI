@@ -8,7 +8,14 @@ from src.config import WEB_HOST, WEB_PORT
 from src.realtime.main_rt import run_pipeline
 from src.realtime.serial_reader import LiveSerialReader
 
-current_state = {"imu": None, "mic": None, "rms": 0, "time": 0, "error": False, "connected": False}
+current_state = {
+    "imu": None,
+    "mic": None,
+    "rms": 0,
+    "time": 0,
+    "error": False,
+    "connected": False,
+}
 
 
 def website_save(imu, mic, rms):
