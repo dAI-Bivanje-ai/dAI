@@ -104,7 +104,7 @@ MIC_IMAGE_SAMPLES = (
 MIC_IMAGE_SECONDS = MIC_IMAGE_SAMPLES / MIC_SAMPLE_RATE  # 2.992 s
 
 # če je rms filtriranega zvoka pod tem pragom, je tišina in modela ne kličemo
-MIC_RMS_SILENCE_THRESHOLD = 0.001
+MIC_RMS_SILENCE_THRESHOLD = 0.01
 
 
 # normalizacija spektrogramov
