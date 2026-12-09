@@ -20,30 +20,78 @@
     <script type="importmap">
         {
             "imports": {
-                "three": "/static/vendor/three/three.module.js"
+                "three": "/static/vendor/three/three.module.js",
+                "three/addons/": "/static/vendor/three/addons/"
             }
         }
     </script>
 
     <script type="module">
         import * as THREE from "three";
+        import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
         console.log("three.js verzija:", THREE.REVISION);
+
+        const platno = document.createElement("canvas");
+        platno.width = 1024;
+        platno.height = 696;
+        const ctx = platno.getContext("2d");
 
         const scene = new THREE.Scene();
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.z = 3;
+        // za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
+        camera.position.set(0.4, 1.4, 1.1);
+        camera.lookAt(0, 0.85, 0);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
 
-        // cube 
-        const geometry = new THREE.BoxGeometry(1,1,1);
-        const material = new THREE.MeshStandardMaterial({ color: 0x9aa1ac });
+        // loader pokliče prikazi_model, ko se datoteka naloži; naložen model dobi kot parameter gltf
+        function prikazi_model(gltf) {
+            scene.add(gltf.scene);
+            const zaslon = gltf.scene.getObjectByName("Screen_Laptop");
+            zaslon.material = new THREE.MeshBasicMaterial({map: tekstura});
+        }
 
-        const cube = new THREE.Mesh(geometry, material);
-        scene.add(cube);
+        function narisi_zaslon(imu, mic) {
+            ctx.fillStyle = "#111";
+            ctx.fillRect(0, 0, platno.width, platno.height);
+            ctx.font = "bold 150px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            if(imu == "DELO") {
+                ctx.fillStyle = "#1f9d55";
+            }
+            else if(imu == "TELEFON") {
+                ctx.fillStyle = "#d64545";
+           } else {
+                ctx.fillStyle = "#9aa1ac";
+           }
+
+            ctx.fillText(imu, platno.width / 2, 230, platno.width - 80);
+
+            // spodnja vrstica: oznaka mikrofona v svoji barvi (enake barve kot na 2D strani)
+            if (mic === "GLASBA") {
+                ctx.fillStyle = "#d97706";  // oranžna
+            } else if (mic === "POGOVOR") {
+                ctx.fillStyle = "#2563eb";  // modra
+            } else {
+                ctx.fillStyle = "#9aa1ac";  // siva, TIŠINA ali še ni oznake
+            }
+            ctx.fillText(mic, platno.width / 2, 470, platno.width - 80);
+        }
+
+        const tekstura = new THREE.CanvasTexture(platno);
+        tekstura.flipY = false;
+        tekstura.colorSpace = THREE.SRGBColorSpace;
+
+        // dokler ne pride prvi odgovor s serverja, zaslon ni črn
+        narisi_zaslon("čakam…", "");
+        tekstura.needsUpdate = true;
+
+        const loader = new GLTFLoader();
+        loader.load("/static/models/miza.glb", prikazi_model);
 
         const nebo = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 
@@ -54,34 +102,34 @@
         scene.add(sonce);
 
         function animiraj() {
-            cube.rotation.x += 0.01;
-            cube.rotation.y += 0.01;
             renderer.render(scene, camera);
             requestAnimationFrame(animiraj);
         }
 
         animiraj();
 
-        // vsako sekundo vprašamo server za stanje in kocko pobarvamo glede na IMU oznako
+        // vsako sekundo vprašamo server za stanje in oznaki narišemo na zaslon prenosnika
         async function osvezi_stanje() {
             try {
                 const odgovor = await fetch("/api/state");
                 const stanje = await odgovor.json();
 
-                if (stanje.error || !stanje.connected) {
-                    material.color.set(0x9aa1ac);  // siva, napaka ali plošča ni povezana
-                } else if (stanje.imu === "DELO") {
-                    material.color.set(0x1f9d55);  // zelena
-                } else if (stanje.imu === "TELEFON") {
-                    material.color.set(0xd64545);  // rdeča
+                if (stanje.error) {
+                    narisi_zaslon("napaka", "");
+                } else if (!stanje.connected) {
+                    narisi_zaslon("povezava prekinjena", "");
                 } else {
-                    material.color.set(0x9aa1ac);  // siva, še ni oznake
+                    // null pomeni, da model še nima stabilne oznake
+                    narisi_zaslon(stanje.imu || "čakam…", stanje.mic || "čakam…");
                 }
             } catch (napaka) {
                 // server ni dosegljiv (npr. Flask ustavljen), stanja ne poznamo
-                material.color.set(0x9aa1ac);
+                narisi_zaslon("povezava prekinjena", "");
                 console.log("napaka pri branju stanja:", napaka);
             }
+
+            // platno se je spremenilo, three.js mora sliko znova poslati na grafično kartico
+            tekstura.needsUpdate = true;
 
             // naslednje vprašanje šele, ko je prišel ta odgovor
             setTimeout(osvezi_stanje, 1000);
