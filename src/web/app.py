@@ -47,6 +47,11 @@ def get_state():
     return jsonify(current_state)
 
 
+@app.route("/twin")
+def run_twin():
+    return render_template("twin.html")
+
+
 if __name__ == "__main__":
     reader = LiveSerialReader()
 
