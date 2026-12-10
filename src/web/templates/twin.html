@@ -39,9 +39,8 @@
         const scene = new THREE.Scene();
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-        // za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
-        camera.position.set(0.4, 1.4, 1.1);
-        camera.lookAt(0, 0.85, 0);
+        camera.position.set(0.9, 1.65, 1.35);
+        camera.lookAt(0, 0.90, 0.1);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -51,7 +50,24 @@
         function prikazi_model(gltf) {
             scene.add(gltf.scene);
             const zaslon = gltf.scene.getObjectByName("Screen_Laptop");
-            zaslon.material = new THREE.MeshBasicMaterial({map: tekstura});
+            zaslon.material = new THREE.MeshBasicMaterial({ map: tekstura });
+        }
+
+        function prikazi_osebo(gltf) {
+            const oseba = gltf.scene;
+            oseba.rotation.y = Math.PI; // 180 stopinjska rotacija
+            oseba.position.set(0, 0, 0.35);
+            scene.add(oseba);
+        }
+
+        // telefon potrebujejo tudi druge funkcije (animacija), zato je zunaj
+        let telefon = null;
+
+        function prikazi_telefon(gltf) {
+            telefon = gltf.scene;
+            telefon.position.set(0.30, 0.755, 0.02);
+            telefon.rotation.y = 0.3;
+            scene.add(telefon);
         }
 
         function narisi_zaslon(imu, mic) {
@@ -91,7 +107,10 @@
         tekstura.needsUpdate = true;
 
         const loader = new GLTFLoader();
+
         loader.load("/static/models/miza.glb", prikazi_model);
+        loader.load("/static/models/oseba.glb", prikazi_osebo);
+        loader.load("/static/models/telefon.glb", prikazi_telefon);
 
         const nebo = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 
