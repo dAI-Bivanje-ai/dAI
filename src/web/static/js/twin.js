@@ -228,7 +228,35 @@ const PHONE_IN_HAND_ROTATION = [0.6, 0];
 const PHONE_OFFSET_FROM_HAND = new THREE.Vector3(0, 0.03, -0.06);
 
 const phone_canvas = document.createElement("canvas");
+phone_canvas.width = 128;
+phone_canvas.height = 256;
+const phone_ctx = phone_canvas.getContext("2d");
 
+// izmišljen feed: štiri objave, vsaka ima sliko in dve vrstici besedila
+function draw_phone_feed() {
+    phone_ctx.fillStyle = "#111";
+    phone_ctx.fillRect(0, 0, phone_canvas.width, phone_canvas.height);
+
+    const picture_colors = ["#d64545", "#2563eb", "#d97706", "#1f9d55"];
+
+    for (let i = 0; i < 4; i++) {
+        const y = i * 64;
+
+        phone_ctx.fillStyle = picture_colors[i];
+        phone_ctx.fillRect(8, y + 6, 112, 36);
+
+        phone_ctx.fillStyle = "#9aa1ac";
+        phone_ctx.fillRect(8, y + 48, 90, 4);
+        phone_ctx.fillRect(8, y + 55, 60, 4);
+    }
+}
+
+draw_phone_feed();
+
+const phone_texture = new THREE.CanvasTexture(phone_canvas);
+phone_texture.flipY = false;
+phone_texture.colorSpace = THREE.SRGBColorSpace;
+phone_texture.wrapT = THREE.RepeatWrapping;
 
 function show_phone(gltf) {
     phone = gltf.scene;
@@ -236,6 +264,9 @@ function show_phone(gltf) {
     phone.rotation.x = PHONE_ON_DESK_ROTATION[0];
     phone.rotation.y = PHONE_ON_DESK_ROTATION[1];
     scene.add(phone);
+
+    const phone_screen = phone.getObjectByName("Screen_Telefon");
+    phone_screen.material = new THREE.MeshBasicMaterial({ map: phone_texture });
 }
 
 function move_phone(dt) {
@@ -246,6 +277,10 @@ function move_phone(dt) {
     const k = 1 - Math.exp(-dt * 10);
     let target_position;
     let target_rotation;
+
+    if (phase === "holding") {
+        phone_texture.offset.y += dt * 0.2;
+    }
 
     if (phase === "holding" || phase === "putting_down") {
         target_position = parts.DlanR.getWorldPosition(new THREE.Vector3()).add(PHONE_OFFSET_FROM_HAND);
@@ -288,8 +323,8 @@ function animate() {
             const typing_motion = {
                 "rokaSpodnjiDelR": 0.04 * Math.sin(time * 14),
                 "rokaSpodnjiDelL": 0.04 * Math.sin(time * 14 + 2),
-                "DlanR": 0.12 * Math.sin(time * 18 + 1),
-                "DlanL": 0.12 * Math.sin(time * 18 + 3),
+                "DlanR": 0.12 * Math.sin(time * 10 + 1),
+                "DlanL": 0.12 * Math.sin(time * 10 + 3),
             };
             move_towards_pose(POSES.typing, dt, typing_motion);
         } else if (phase === "picking_up" || phase === "putting_down") {
