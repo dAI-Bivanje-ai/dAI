@@ -113,6 +113,10 @@ class RealtimePreprocessor:
         # 50 % prekrivanje med okni
         step = round(window_size * (1 - IMU_FFT_OVERLAP))
 
+        # obdržimo samo najnovejše vzorce za eno sliko, da slika konča pri "zdaj"
+        picture_length = window_size + (self.segment_length - 1) * step
+        signal = signal[-picture_length:]
+
         # Signal razrežemo na manjša okna oblike (window_size, 3)
         windows = window_signal(
             signal,

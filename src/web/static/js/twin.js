@@ -86,7 +86,7 @@ window.addEventListener("keydown", function (event) {
     }
 });
 
-// vsako sekundo vprašamo server za stanje in oznaki narišemo na zaslon prenosnika
+// 4-krat na sekundo vprašamo server za stanje in oznaki narišemo na zaslon prenosnika
 async function update_state() {
     try {
         const response = await fetch("/api/state");
@@ -116,7 +116,7 @@ async function update_state() {
 
     screen_texture.needsUpdate = true;
 
-    setTimeout(update_state, 1000);
+    setTimeout(update_state, 250);
 }
 
 update_state();
