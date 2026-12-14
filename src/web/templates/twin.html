@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>dAI – 3D</title>
+    <title>dAI - 3D</title>
     <style>
         /* brez robov, da 3D platno pokrije celo okno */
         body {
@@ -256,10 +256,22 @@
             scene.add(phone);
         }
 
+        function show_monitors(gltf) {
+            const monitors = gltf.scene;
+            monitors.position.set(-0.32, 1.05, -0.285);
+            monitors.rotation.y = 0.22;
+            scene.add(monitors);
+            const right_monitor = monitors.clone();
+            right_monitor.position.set(0.32, 1.05, -0.285);
+            right_monitor.rotation.y = -0.22;
+            scene.add(right_monitor);
+        }
+
         const loader = new GLTFLoader();
         loader.load("/static/models/miza.glb", show_desk);
         loader.load("/static/models/oseba.glb", show_person);
         loader.load("/static/models/telefon.glb", show_phone);
+        loader.load("/static/models/monitor.glb", show_monitors);
 
         const clock = new THREE.Clock();
 
