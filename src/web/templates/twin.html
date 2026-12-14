@@ -64,7 +64,7 @@
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         }
-
+        // omogocanje sence za vsak objekt - porebno klicati v vsakem novem prikazu objekta
         function enable_shadows(object) {
             object.traverse(function (child) {
                 if (child.isMesh) {
@@ -114,6 +114,52 @@
 
         draw_screen("čakam…", "");
         screen_texture.needsUpdate = true;
+
+        // platni za monitorja; ekran monitorja je 53.2 x 31 cm, zato 1024 x 600
+        const left_canvas = document.createElement("canvas");
+        left_canvas.width = 1024;
+        left_canvas.height = 600;
+        const left_ctx = left_canvas.getContext("2d");
+        const left_texture = new THREE.CanvasTexture(left_canvas);
+        left_texture.flipY = false;
+        left_texture.colorSpace = THREE.SRGBColorSpace;
+        left_texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        left_texture.center.set(0.5, 0.5);
+        left_texture.rotation = Math.PI / 2;
+
+        const right_canvas = document.createElement("canvas");
+        right_canvas.width = 1024;
+        right_canvas.height = 600;
+        const right_ctx = right_canvas.getContext("2d");
+
+        const right_texture = new THREE.CanvasTexture(right_canvas);
+        right_texture.flipY = false;
+        right_texture.colorSpace = THREE.SRGBColorSpace;
+        right_texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        right_texture.center.set(0.5, 0.5);
+        right_texture.rotation = Math.PI / 2;
+
+        // ekran je v modelu zdruzen z monitorjem, zato ga najdemo po imenu materiala
+        function put_texture_on_screen(monitor, texture) {
+            monitor.traverse(function (child) {
+                if (child.isMesh && child.material.name === "Zaslon") {
+                    child.material = new THREE.MeshBasicMaterial({ map: texture});
+                }
+            });
+        }
+         function draw_test(c, texture, text) {
+            c.fillStyle = "#111418";
+            c.fillRect(0, 0, 1024, 600);
+            c.fillStyle = "#ffffff";
+            c.font = "bold 150px sans-serif";
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText(text, 512, 300);
+            texture.needsUpdate = true;
+        }
+
+        draw_test(left_ctx, left_texture, "LEVI");
+        draw_test(right_ctx, right_texture, "DESNI");
 
         function show_desk(gltf) {
             scene.add(gltf.scene);
@@ -291,6 +337,8 @@
             right_monitor.position.set(0.32, 1.05, -0.285);
             right_monitor.rotation.y = -0.22;
             scene.add(right_monitor);
+            put_texture_on_screen(monitors, left_texture);
+            put_texture_on_screen(right_monitor, right_texture);
         }
 
         const loader = new GLTFLoader();
