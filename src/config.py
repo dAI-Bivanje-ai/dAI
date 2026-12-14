@@ -143,20 +143,21 @@ BUFFER_READY_RATIO = 0.95
 
 # model kličemo na vsakih N sekund, ne na vsak N-ti paket,
 # ker firmware lahko pošilja različno velike pakete (STREAM ~120/s, snemanje ~10/s)
-# IMU stabilizator rabi 4 od 5 enakih napovedi, zato menjava traja okoli 3 s + 4 * N
+# stabilizator rabi 4 od 5 enakih napovedi, zato menjava traja okoli 3 s + 4 * N
+# ena MIC napoved traja okoli 7 ms, zato jo lahko delamo pogosto
 IMU_PREDICT_EVERY_SECONDS = 0.1
-MIC_PREDICT_EVERY_SECONDS = 0.8
+MIC_PREDICT_EVERY_SECONDS = 0.2
 
 # konzola izpiše stanje na vsakih N sekund (ne samo ob spremembi)
 PRINT_EVERY_SECONDS = 1.0
 
-# MIC: novo stanje sprejmemo šele, ko je vsaj 9 od zadnjih 10 napovedi enakih
-STABLE_PREDICTION_WINDOW = 10
-STABLE_PREDICTION_RATIO = 0.90
-
 # IMU: novo stanje sprejmemo šele, ko so vsaj 4 od zadnjih 5 napovedi enake
 IMU_STABLE_PREDICTION_WINDOW = 5
 IMU_STABLE_PREDICTION_RATIO = 0.8
+
+# MIC: enako, 4 od zadnjih 5 napovedi
+MIC_STABLE_PREDICTION_WINDOW = 5
+MIC_STABLE_PREDICTION_RATIO = 0.8
 
 
 # spletna stran

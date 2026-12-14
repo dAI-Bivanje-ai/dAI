@@ -36,10 +36,10 @@ from src.config import (
     NUM_MIC_CLASSES,
     PRINT_EVERY_SECONDS,
     SILENCE_LABEL,
-    STABLE_PREDICTION_RATIO,
-    STABLE_PREDICTION_WINDOW,
     IMU_STABLE_PREDICTION_RATIO,
     IMU_STABLE_PREDICTION_WINDOW,
+    MIC_STABLE_PREDICTION_RATIO,
+    MIC_STABLE_PREDICTION_WINDOW,
 )
 from src.model.cnn_model import CNNModel as IMUModel, load_imu_checkpoint
 from src.model.cnn_model_mic import CNNModel as MicModel
@@ -233,8 +233,8 @@ def run_pipeline(on_update, reader):
     )
 
     mic_stabilizer = PredictionStabilizer(
-        window_size=STABLE_PREDICTION_WINDOW,
-        min_ratio=STABLE_PREDICTION_RATIO,
+        window_size=MIC_STABLE_PREDICTION_WINDOW,
+        min_ratio=MIC_STABLE_PREDICTION_RATIO,
     )
 
     # kdaj smo nazadnje klicali vsak model (monotonic ne skoči, ko se ura sinhronizira)
@@ -283,7 +283,7 @@ def run_pipeline(on_update, reader):
                         last_imu_label = stable_imu_label
                     # po vsaki napovedi, da stran dobi svež rms in čas
                     on_update(last_imu_label, last_mic_label, last_rms)
-                # MIC napoved redkeje, ker je mikrofonski segment daljši
+                # MIC napoved na vsakih MIC_PREDICT_EVERY_SECONDS sekund
                 if now - last_mic_time >= MIC_PREDICT_EVERY_SECONDS:
                     last_mic_time = now
 
