@@ -320,7 +320,13 @@
                 } else if (phase === "picking_up" || phase === "putting_down") {
                     move_towards_pose(POSES.reaching, dt);
                 } else if (phase === "holding") {
-                    move_towards_pose(POSES.holding_phone, dt);
+
+                    const time = clock.elapsedTime;
+                    const scrolling_motion = {
+                        "DlanR": 0.05 * Math.sin(time * 4.5),
+                        "Glava": 0.02 * Math.sin(time * 1.5),
+                    };
+                    move_towards_pose(POSES.holding_phone, dt, scrolling_motion);
                 } else {
                     move_towards_pose(POSES.resting, dt);
                 }
