@@ -31,6 +31,7 @@
         console.log("three.js verzija:", THREE.REVISION);
 
         const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x2a2d33);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
         // za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
@@ -38,12 +39,23 @@
         camera.lookAt(0, 0.9, 0.1);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
+
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        // omogocanje senc da je bolj realisticno
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // mehkejši robovi senc
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
 
         const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
         const sun_light = new THREE.DirectionalLight(0xffffff, 2);
         sun_light.position.set(2, 3, 4);
+        // nastavljanje senc 
+        sun_light.castShadow = true;
+        // ostrejsa senca
+        sun_light.shadow.mapSize.set(2048, 2048); 
+        // brez crtkastih artefaktov
+        sun_light.shadow.bias = -0.0005; 
         scene.add(sky_light);
         scene.add(sun_light);
 
@@ -51,6 +63,15 @@
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function enable_shadows(object) {
+            object.traverse(function (child) {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
         }
 
         window.addEventListener("resize", fit_to_window);
@@ -96,6 +117,7 @@
 
         function show_desk(gltf) {
             scene.add(gltf.scene);
+            enable_shadows(gltf.scene);
             const laptop_screen = gltf.scene.getObjectByName("Screen_Laptop");
             laptop_screen.material = new THREE.MeshBasicMaterial({ map: screen_texture });
         }
@@ -182,6 +204,7 @@
 
         function show_person(gltf) {
             const person = gltf.scene;
+            enable_shadows(person);
             person.rotation.y = Math.PI;  // v Blenderju gleda v drugo smer, zasukamo za 180°
             person.position.set(0, 0, 0.35);
             scene.add(person);
@@ -251,15 +274,18 @@
 
         function show_phone(gltf) {
             phone = gltf.scene;
+            enable_shadows(phone);
             phone.position.set(0.30, 0.755, 0.02);
             phone.rotation.y = 0.3;
             scene.add(phone);
+
         }
 
         function show_monitors(gltf) {
             const monitors = gltf.scene;
             monitors.position.set(-0.32, 1.05, -0.285);
             monitors.rotation.y = 0.22;
+            enable_shadows(monitors);
             scene.add(monitors);
             const right_monitor = monitors.clone();
             right_monitor.position.set(0.32, 1.05, -0.285);
