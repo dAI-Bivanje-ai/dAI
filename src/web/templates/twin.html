@@ -249,11 +249,43 @@
 
         let phone = null;
 
+        const PHONE_ON_DESK_POSITION = new THREE.Vector3(0.30, 0.755, 0.02);
+        // [nagib okoli X, zasuk okoli Y]
+        const PHONE_ON_DESK_ROTATION = [0, 0.3];
+        const PHONE_IN_HAND_ROTATION = [0.6, 0];
+        const PHONE_OFFSET_FROM_HAND = new THREE.Vector3(0, 0.03, -0.06);
+
         function show_phone(gltf) {
             phone = gltf.scene;
-            phone.position.set(0.30, 0.755, 0.02);
-            phone.rotation.y = 0.3;
+            phone.position.copy(PHONE_ON_DESK_POSITION);
+            phone.rotation.x = PHONE_ON_DESK_ROTATION[0];
+            phone.rotation.y = PHONE_ON_DESK_ROTATION[1];
             scene.add(phone);
+        }
+
+        function move_phone(dt) {
+            if (phone === null) {
+                return;
+            }
+
+            const k = 1 - Math.exp(-dt * 10);
+            let target_position;
+            let target_rotation;
+
+            if (phase === "holding" || phase === "putting_down") {
+                target_position = parts.DlanR.getWorldPosition(new THREE.Vector3()).add(PHONE_OFFSET_FROM_HAND);
+                target_rotation = PHONE_IN_HAND_ROTATION;
+            } else {
+                target_position = PHONE_ON_DESK_POSITION;
+                target_rotation = PHONE_ON_DESK_ROTATION;
+            }
+
+            phone.position.x += (target_position.x - phone.position.x) * k;
+            phone.position.y += (target_position.y - phone.position.y) * k;
+            phone.position.z += (target_position.z - phone.position.z) * k;
+
+            phone.rotation.x += (target_rotation[0] - phone.rotation.x) * k;
+            phone.rotation.y += (target_rotation[1] - phone.rotation.y) * k;
         }
 
         const loader = new GLTFLoader();
@@ -292,6 +324,8 @@
                 } else {
                     move_towards_pose(POSES.resting, dt);
                 }
+
+                move_phone(dt);
             }
 
             renderer.render(scene, camera);
