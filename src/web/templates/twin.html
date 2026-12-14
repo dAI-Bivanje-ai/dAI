@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>dAI – 3D</title>
     <style>
-        /* brez robov, da bo 3D platno kasneje pokrilo celo okno */
+        /* brez robov, da 3D platno pokrije celo okno */
         body {
             margin: 0;
         }
@@ -16,7 +16,6 @@
     </style>
 </head>
 <body>
-
     <script type="importmap">
         {
             "imports": {
@@ -31,139 +30,275 @@
         import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
         console.log("three.js verzija:", THREE.REVISION);
 
-        const platno = document.createElement("canvas");
-        platno.width = 1024;
-        platno.height = 696;
-        const ctx = platno.getContext("2d");
-
         const scene = new THREE.Scene();
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+        // za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
         camera.position.set(0.9, 1.65, 1.35);
-        camera.lookAt(0, 0.90, 0.1);
+        camera.lookAt(0, 0.9, 0.1);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         document.body.appendChild(renderer.domElement);
 
-        // loader pokliče prikazi_model, ko se datoteka naloži; naložen model dobi kot parameter gltf
-        function prikazi_model(gltf) {
-            scene.add(gltf.scene);
-            const zaslon = gltf.scene.getObjectByName("Screen_Laptop");
-            zaslon.material = new THREE.MeshBasicMaterial({ map: tekstura });
-        }
+        const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+        const sun_light = new THREE.DirectionalLight(0xffffff, 2);
+        sun_light.position.set(2, 3, 4);
+        scene.add(sky_light);
+        scene.add(sun_light);
 
-        function prikazi_osebo(gltf) {
-            const oseba = gltf.scene;
-            oseba.rotation.y = Math.PI; // 180 stopinjska rotacija
-            oseba.position.set(0, 0, 0.35);
-            scene.add(oseba);
-        }
-
-        // telefon potrebujejo tudi druge funkcije (animacija), zato je zunaj
-        let telefon = null;
-
-        function prikazi_telefon(gltf) {
-            telefon = gltf.scene;
-            telefon.position.set(0.30, 0.755, 0.02);
-            telefon.rotation.y = 0.3;
-            scene.add(telefon);
-        }
-
-        function narisi_zaslon(imu, mic) {
-            ctx.fillStyle = "#111";
-            ctx.fillRect(0, 0, platno.width, platno.height);
-            ctx.font = "bold 150px sans-serif";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            if(imu == "DELO") {
-                ctx.fillStyle = "#1f9d55";
-            }
-            else if(imu == "TELEFON") {
-                ctx.fillStyle = "#d64545";
-           } else {
-                ctx.fillStyle = "#9aa1ac";
-           }
-
-            ctx.fillText(imu, platno.width / 2, 230, platno.width - 80);
-
-            // spodnja vrstica: oznaka mikrofona v svoji barvi (enake barve kot na 2D strani)
-            if (mic === "GLASBA") {
-                ctx.fillStyle = "#d97706";  // oranžna
-            } else if (mic === "POGOVOR") {
-                ctx.fillStyle = "#2563eb";  // modra
-            } else {
-                ctx.fillStyle = "#9aa1ac";  // siva, TIŠINA ali še ni oznake
-            }
-            ctx.fillText(mic, platno.width / 2, 470, platno.width - 80);
-        }
-
-        const tekstura = new THREE.CanvasTexture(platno);
-        tekstura.flipY = false;
-        tekstura.colorSpace = THREE.SRGBColorSpace;
-
-        // dokler ne pride prvi odgovor s serverja, zaslon ni črn
-        narisi_zaslon("čakam…", "");
-        tekstura.needsUpdate = true;
-
-        const loader = new GLTFLoader();
-
-        loader.load("/static/models/miza.glb", prikazi_model);
-        loader.load("/static/models/oseba.glb", prikazi_osebo);
-        loader.load("/static/models/telefon.glb", prikazi_telefon);
-
-        const nebo = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
-
-        const sonce = new THREE.DirectionalLight(0xffffff, 2);
-        sonce.position.set(2, 3, 4);
-
-        scene.add(nebo);
-        scene.add(sonce);
-
-        function animiraj() {
-            renderer.render(scene, camera);
-            requestAnimationFrame(animiraj);
-        }
-
-        animiraj();
-
-        // vsako sekundo vprašamo server za stanje in oznaki narišemo na zaslon prenosnika
-        async function osvezi_stanje() {
-            try {
-                const odgovor = await fetch("/api/state");
-                const stanje = await odgovor.json();
-
-                if (stanje.error) {
-                    narisi_zaslon("napaka", "");
-                } else if (!stanje.connected) {
-                    narisi_zaslon("povezava prekinjena", "");
-                } else {
-                    // null pomeni, da model še nima stabilne oznake
-                    narisi_zaslon(stanje.imu || "čakam…", stanje.mic || "čakam…");
-                }
-            } catch (napaka) {
-                // server ni dosegljiv (npr. Flask ustavljen), stanja ne poznamo
-                narisi_zaslon("povezava prekinjena", "");
-                console.log("napaka pri branju stanja:", napaka);
-            }
-
-            // platno se je spremenilo, three.js mora sliko znova poslati na grafično kartico
-            tekstura.needsUpdate = true;
-
-            // naslednje vprašanje šele, ko je prišel ta odgovor
-            setTimeout(osvezi_stanje, 1000);
-        }
-
-        function prilagodi_velikost() {
+        function fit_to_window() {
             camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix(); // posodobimo PVM matirko
+            camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         }
 
-        window.addEventListener("resize", prilagodi_velikost);
+        window.addEventListener("resize", fit_to_window);
 
-        osvezi_stanje();
+        // platno ima isto razmerje kot zaslon prenosnika (31.2 x 21.2 cm)
+        const screen_canvas = document.createElement("canvas");
+        screen_canvas.width = 1024;
+        screen_canvas.height = 696;
+        const ctx = screen_canvas.getContext("2d");
 
+        const screen_texture = new THREE.CanvasTexture(screen_canvas);
+        screen_texture.flipY = false;
+        screen_texture.colorSpace = THREE.SRGBColorSpace;
+
+        function draw_screen(imu, mic) {
+            ctx.fillStyle = "#111";
+            ctx.fillRect(0, 0, screen_canvas.width, screen_canvas.height);
+            ctx.font = "bold 150px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+
+            if (imu === "DELO") {
+                ctx.fillStyle = "#1f9d55";
+            } else if (imu === "TELEFON") {
+                ctx.fillStyle = "#d64545";
+            } else {
+                ctx.fillStyle = "#9aa1ac";
+            }
+            ctx.fillText(imu, screen_canvas.width / 2, 230, screen_canvas.width - 80);
+
+            if (mic === "GLASBA") {
+                ctx.fillStyle = "#d97706";
+            } else if (mic === "POGOVOR") {
+                ctx.fillStyle = "#2563eb";
+            } else {
+                ctx.fillStyle = "#9aa1ac";
+            }
+            ctx.fillText(mic, screen_canvas.width / 2, 470, screen_canvas.width - 80);
+        }
+
+        draw_screen("čakam…", "");
+        screen_texture.needsUpdate = true;
+
+        function show_desk(gltf) {
+            scene.add(gltf.scene);
+            const laptop_screen = gltf.scene.getObjectByName("Screen_Laptop");
+            laptop_screen.material = new THREE.MeshBasicMaterial({ map: screen_texture });
+        }
+
+        let imu_label = null;
+        let test_label = null;
+
+        // testne tipke: 1 = DELO, 2 = TELEFON, 0 = spet v živo
+        window.addEventListener("keydown", function (event) {
+            if (event.key === "1") {
+                test_label = "DELO";
+            } else if (event.key === "2") {
+                test_label = "TELEFON";
+            } else if (event.key === "0") {
+                test_label = null;
+            }
+        });
+
+        // vsako sekundo vprašamo server za stanje in oznaki narišemo na zaslon prenosnika
+        async function update_state() {
+            try {
+                const response = await fetch("/api/state");
+                const state = await response.json();
+
+                if (state.error) {
+                    draw_screen("napaka", "");
+                    imu_label = null;
+                } else if (!state.connected) {
+                    draw_screen("povezava prekinjena", "");
+                    imu_label = null;
+                } else {
+                    // null pomeni, da model še nima stabilne oznake
+                    draw_screen(state.imu || "čakam…", state.mic || "čakam…");
+                    imu_label = state.imu;
+                }
+            } catch (error) {
+                // server ni dosegljiv, stanja ne poznamo
+                draw_screen("povezava prekinjena", "");
+                console.log("napaka pri branju stanja:", error);
+                imu_label = null;
+            }
+
+            if (test_label) {
+                draw_screen(test_label, "TEST");
+            }
+
+            screen_texture.needsUpdate = true;
+
+            setTimeout(update_state, 1000);
+        }
+
+        update_state();
+
+        // deli telesa, ki jih premikamo; izhodišče vsakega je v sklepu (rama, komolec, zapestje)
+        const PARTS = [
+            "rokaZgornjiDelR", "rokaSpodnjiDelR", "DlanR",
+            "rokaZgornjiDelL", "rokaSpodnjiDelL", "DlanL",
+            "Glava",
+        ];
+        const parts = {};
+        const start_rotation = {};
+        const current_change = {};
+        let person_loaded = false;
+
+        // poze: sprememba glede na začetni položaj v radianih, [naprej-dol, zasuk okoli navpične osi]
+        const POSES = {
+            resting: {},
+            typing: {
+                "rokaZgornjiDelR": [-0.07, 0.17], "rokaSpodnjiDelR": [0.48, 0], "DlanR": [-0.35, 0],
+                "rokaZgornjiDelL": [-0.07, -0.17], "rokaSpodnjiDelL": [0.48, 0], "DlanL": [-0.35, 0],
+                "Glava": [0.15, 0],
+            },
+            reaching: {
+                "rokaZgornjiDelR": [0.03, -0.20], "rokaSpodnjiDelR": [0.35, 0], "DlanR": [-0.2, 0],
+                "rokaZgornjiDelL": [-0.07, -0.17], "rokaSpodnjiDelL": [0.48, 0], "DlanL": [-0.35, 0],
+                "Glava": [0.3, -0.35],
+            },
+            holding_phone: {
+                "rokaZgornjiDelR": [0.28, 0.33], "rokaSpodnjiDelR": [-0.50, 0], "DlanR": [0.2, 0],
+                "rokaZgornjiDelL": [-0.07, -0.17], "rokaSpodnjiDelL": [0.48, 0], "DlanL": [-0.35, 0],
+                "Glava": [0.75, 0],
+            },
+        };
+
+        function show_person(gltf) {
+            const person = gltf.scene;
+            person.rotation.y = Math.PI;  // v Blenderju gleda v drugo smer, zasukamo za 180°
+            person.position.set(0, 0, 0.35);
+            scene.add(person);
+
+            for (const name of PARTS) {
+                parts[name] = person.getObjectByName(name);
+                start_rotation[name] = parts[name].quaternion.clone();
+                current_change[name] = [0, 0]; // zacetno stanje kot je v Blenderju
+            }
+
+            person_loaded = true;
+        }
+
+        function apply_pose(pose, extra = {}) {
+            for (const name of PARTS) {
+                const change = pose[name] || [0, 0];
+                const rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(change[0] + (extra[name] || 0), change[1], 0, "YXZ"));
+                parts[name].quaternion.copy(rot).multiply(start_rotation[name]);
+            }
+        }
+
+        function move_towards_pose(pose, dt, extra = {}) {
+            const k = 1 - Math.exp(-dt * 6);
+
+            for (const name of PARTS) {
+                const target = pose[name] || [0, 0];
+                current_change[name][0] += (target[0] - current_change[name][0]) * k;
+                current_change[name][1] += (target[1] - current_change[name][1]) * k;
+            }
+
+            apply_pose(current_change, extra);
+        }
+
+        let phase = "resting";
+        let phase_time = 0;
+
+        function change_phase(new_phase) {
+            phase = new_phase;
+            phase_time = 0;
+        }
+
+        function update_phase(activity, dt) {
+            phase_time += dt;
+
+            if (activity === "TELEFON") {
+                if (phase === "resting" || phase === "typing" || phase === "putting_down") {
+                    change_phase("picking_up");
+                }
+
+                if (phase === "picking_up" && phase_time > 0.8) {
+                    change_phase("holding");
+                }
+            } else {
+                if (phase === "holding" || phase === "picking_up") {
+                    change_phase("putting_down");
+                }
+
+                if (phase === "putting_down" && phase_time > 0.9) {
+                    change_phase(activity === "DELO" ? "typing" : "resting");
+                } else if (phase !== "putting_down") {
+                    phase = activity === "DELO" ? "typing" : "resting";
+                }
+            }
+        }
+
+        let phone = null;
+
+        function show_phone(gltf) {
+            phone = gltf.scene;
+            phone.position.set(0.30, 0.755, 0.02);
+            phone.rotation.y = 0.3;
+            scene.add(phone);
+        }
+
+        const loader = new GLTFLoader();
+        loader.load("/static/models/miza.glb", show_desk);
+        loader.load("/static/models/oseba.glb", show_person);
+        loader.load("/static/models/telefon.glb", show_phone);
+
+        const clock = new THREE.Clock();
+
+        function animate() {
+            // sekunde od zadnjega frama cca 0.016 na 60fps
+            const dt = Math.min(clock.getDelta(), 0.1);
+
+            if (person_loaded) {
+                let activity = test_label;
+                if (activity === null) {
+                    activity = imu_label;
+                }
+
+                update_phase(activity, dt);
+
+                if (phase === "typing") {
+                    const time = clock.elapsedTime;
+                    // podlakti in dlani migajo, leva in desna izmenično
+                    const typing_motion = {
+                        "rokaSpodnjiDelR": 0.04 * Math.sin(time * 14),
+                        "rokaSpodnjiDelL": 0.04 * Math.sin(time * 14 + 2),
+                        "DlanR": 0.12 * Math.sin(time * 18 + 1),
+                        "DlanL": 0.12 * Math.sin(time * 18 + 3),
+                    };
+                    move_towards_pose(POSES.typing, dt, typing_motion);
+                } else if (phase === "picking_up" || phase === "putting_down") {
+                    move_towards_pose(POSES.reaching, dt);
+                } else if (phase === "holding") {
+                    move_towards_pose(POSES.holding_phone, dt);
+                } else {
+                    move_towards_pose(POSES.resting, dt);
+                }
+            }
+
+            renderer.render(scene, camera);
+            requestAnimationFrame(animate);
+        }
+
+        animate();
     </script>
 </body>
 </html>
