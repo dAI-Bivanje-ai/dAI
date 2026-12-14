@@ -33,10 +33,10 @@
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x2a2d33);
 
-        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
-        // za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
-        camera.position.set(1.05, 1.75, 0.65);
-        camera.lookAt(-0.05, 0.95, -0.15);
+        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+        // ob desni rami osebe, gleda na oba monitorja; roke so spodaj v kadru
+        camera.position.set(0.6, 1.45, 0.35);
+        camera.lookAt(-0.1, 0.90, -0.25);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
 
@@ -117,9 +117,10 @@
 
         // platni za monitorja; ekran monitorja je 53.2 x 31 cm, zato 1024 x 600
         const left_canvas = document.createElement("canvas");
-        left_canvas.width = 1024;
-        left_canvas.height = 600;
+        left_canvas.width = 2048;
+        left_canvas.height = 1200;
         const left_ctx = left_canvas.getContext("2d");
+        left_ctx.scale(2, 2);
         const left_texture = new THREE.CanvasTexture(left_canvas);
         left_texture.flipY = false;
         left_texture.colorSpace = THREE.SRGBColorSpace;
@@ -128,8 +129,8 @@
         left_texture.rotation = Math.PI / 2;
 
         const right_canvas = document.createElement("canvas");
-        right_canvas.width = 1024;
-        right_canvas.height = 600;
+        right_canvas.width = 2048;
+        right_canvas.height = 1200;
         const right_ctx = right_canvas.getContext("2d");
 
         const right_texture = new THREE.CanvasTexture(right_canvas);
@@ -147,19 +148,74 @@
                 }
             });
         }
-         function draw_test(c, texture, text) {
-            c.fillStyle = "#111418";
-            c.fillRect(0, 0, 1024, 600);
-            c.fillStyle = "#ffffff";
-            c.font = "bold 150px sans-serif";
-            c.textAlign = "center";
-            c.textBaseline = "middle";
-            c.fillText(text, 512, 300);
-            texture.needsUpdate = true;
+
+                const COLORS = {
+            DELO: "#1f9d55",
+            TELEFON: "#d64545",
+            GLASBA: "#d97706",
+            POGOVOR: "#2563eb",
+        };
+        const GRAY = "#9aa1ac";
+        const DARK = "#2a2f36";
+        const WHITE = "#e6e8eb";
+
+        let current_mic = null;
+        let current_rms = 0;
+        let streak = 0;   // sekunde neprekinjenega dela
+
+        // 125 -> "02:05"
+        function format_time(seconds) {
+            const minutes = Math.floor(seconds / 60);
+            const rest = seconds % 60;
+            return String(minutes).padStart(2, "0") + ":" + String(rest).padStart(2, "0");
         }
 
-        draw_test(left_ctx, left_texture, "LEVI");
-        draw_test(right_ctx, right_texture, "DESNI");
+        function draw_left(label) {
+            const c = left_ctx;
+            c.fillStyle = "#111418";
+            c.fillRect(0, 0, 1024, 600);
+            c.textBaseline = "alphabetic";
+
+            // glava: naslov levo, ura desno
+            c.font = "bold 48px sans-serif";
+            c.fillStyle = GRAY;
+            c.textAlign = "left";
+            c.fillText("dAI", 40, 65);
+            c.textAlign = "right";
+            c.fillText(new Date().toLocaleTimeString("sl-SI"), 984, 65);
+            c.fillStyle = DARK;
+            c.fillRect(40, 90, 944, 3);
+
+            // aktivnost cez celo sirino, najvecje na zaslonu
+            c.textAlign = "left";
+            c.font = "bold 160px sans-serif";
+            c.fillStyle = COLORS[label] || GRAY;
+            c.fillText(label || "čakam…", 40, 250, 944);
+
+            // zvok + trak glasnosti v isti barvi
+            c.font = "bold 70px sans-serif";
+            c.fillStyle = COLORS[current_mic] || GRAY;
+            c.fillText(current_mic || "čakam…", 40, 350, 460);
+
+            c.fillStyle = DARK;
+            c.fillRect(520, 305, 464, 40);
+            c.fillStyle = COLORS[current_mic] || GRAY;
+            c.fillRect(520, 305, 464 * Math.min(current_rms * 5, 1), 40);
+
+            // spodaj: dve veliki stevilki z majhno oznako nad njima
+            c.font = "bold 48px sans-serif";
+            c.fillStyle = GRAY;
+            c.fillText("fokus", 40, 445);
+            c.fillText("produktivnost", 560, 445);
+
+            c.font = "bold 110px sans-serif";
+            c.fillStyle = WHITE;
+            c.fillText(format_time(streak), 40, 560);
+            c.fillStyle = COLORS.DELO;
+            c.fillText("--", 560, 560);
+
+            left_texture.needsUpdate = true;
+        }
 
         function show_desk(gltf) {
             scene.add(gltf.scene);
@@ -198,6 +254,8 @@
                     // null pomeni, da model še nima stabilne oznake
                     draw_screen(state.imu || "čakam…", state.mic || "čakam…");
                     imu_label = state.imu;
+                    current_mic = state.mic;
+                    current_rms = state.rms || 0;
                 }
             } catch (error) {
                 // server ni dosegljiv, stanja ne poznamo
@@ -210,7 +268,18 @@
                 draw_screen(test_label, "TEST");
             }
 
-            screen_texture.needsUpdate = true;
+            screen_texture.needsUpdate = true;     
+
+            // monitorja
+            const label = test_label || imu_label;
+
+            if (label === "DELO") {
+                streak++;
+            } else {
+                streak = 0;
+            }
+
+            draw_left(label);
 
             setTimeout(update_state, 1000);
         }
