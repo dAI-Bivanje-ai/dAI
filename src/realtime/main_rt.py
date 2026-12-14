@@ -49,7 +49,6 @@ from src.realtime.preproc_rt import MicRealtimePreprocessor, RealtimePreprocesso
 from src.realtime.serial_reader import LiveSerialReader
 from src.realtime.signal_buffer import SignalBuffer
 
-
 # Mikrofon hrani zadnjih ~3 sekunde zvoka (en segment).
 # 2.992 s * 8000 Hz = 23936 vzorcev.
 MIC_MAXLEN = int(MIC_IMAGE_SECONDS * MIC_SAMPLE_RATE)
