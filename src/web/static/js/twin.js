@@ -3,19 +3,31 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 console.log("three.js verzija:", THREE.REVISION);
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2d33);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-// za osebo in nad njo, malo v desno; gleda na prenosnik (miza je visoka 0.75 m)
-camera.position.set(0.9, 1.65, 1.35);
-camera.lookAt(0, 0.9, 0.1);
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+// ob desni rami osebe, gleda na oba monitorja; roke so spodaj v kadru
+camera.position.set(0.6, 1.45, 0.35);
+camera.lookAt(-0.1, 0.90, -0.25);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
+
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// omogocanje senc da je bolj realisticno
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // mehkejši robovi senc
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
 const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 const sun_light = new THREE.DirectionalLight(0xffffff, 2);
 sun_light.position.set(2, 3, 4);
+// nastavljanje senc
+sun_light.castShadow = true;
+// ostrejsa senca
+sun_light.shadow.mapSize.set(2048, 2048);
+// brez crtkastih artefaktov
+sun_light.shadow.bias = -0.0005;
 scene.add(sky_light);
 scene.add(sun_light);
 
@@ -23,6 +35,15 @@ function fit_to_window() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+}
+// omogocanje sence za vsak objekt - porebno klicati v vsakem novem prikazu objekta
+function enable_shadows(object) {
+    object.traverse(function (child) {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
 }
 
 window.addEventListener("resize", fit_to_window);
@@ -66,8 +87,113 @@ function draw_screen(imu, mic) {
 draw_screen("čakam…", "");
 screen_texture.needsUpdate = true;
 
+// platni za monitorja; ekran monitorja je 53.2 x 31 cm, zato 1024 x 600
+const left_canvas = document.createElement("canvas");
+left_canvas.width = 2048;
+left_canvas.height = 1200;
+const left_ctx = left_canvas.getContext("2d");
+left_ctx.scale(2, 2);
+const left_texture = new THREE.CanvasTexture(left_canvas);
+left_texture.flipY = false;
+left_texture.colorSpace = THREE.SRGBColorSpace;
+left_texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+left_texture.center.set(0.5, 0.5);
+left_texture.rotation = Math.PI / 2;
+
+const right_canvas = document.createElement("canvas");
+right_canvas.width = 2048;
+right_canvas.height = 1200;
+const right_ctx = right_canvas.getContext("2d");
+
+const right_texture = new THREE.CanvasTexture(right_canvas);
+right_texture.flipY = false;
+right_texture.colorSpace = THREE.SRGBColorSpace;
+right_texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+right_texture.center.set(0.5, 0.5);
+right_texture.rotation = Math.PI / 2;
+
+// ekran je v modelu zdruzen z monitorjem, zato ga najdemo po imenu materiala
+function put_texture_on_screen(monitor, texture) {
+    monitor.traverse(function (child) {
+        if (child.isMesh && child.material.name === "Zaslon") {
+            child.material = new THREE.MeshBasicMaterial({ map: texture});
+        }
+    });
+}
+
+const COLORS = {
+    DELO: "#1f9d55",
+    TELEFON: "#d64545",
+    GLASBA: "#d97706",
+    POGOVOR: "#2563eb",
+};
+const GRAY = "#9aa1ac";
+const DARK = "#2a2f36";
+const WHITE = "#e6e8eb";
+
+let current_mic = null;
+let current_rms = 0;
+let streak = 0;   // sekunde neprekinjenega dela
+// stanje beremo 4-krat na sekundo, zato streak štejemo po pravem času, ne po klicih
+let last_streak_time = Date.now();
+
+// 125 -> "02:05"
+function format_time(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    return String(minutes).padStart(2, "0") + ":" + String(rest).padStart(2, "0");
+}
+
+function draw_left(label) {
+    const c = left_ctx;
+    c.fillStyle = "#111418";
+    c.fillRect(0, 0, 1024, 600);
+    c.textBaseline = "alphabetic";
+
+    // glava: naslov levo, ura desno
+    c.font = "bold 48px sans-serif";
+    c.fillStyle = GRAY;
+    c.textAlign = "left";
+    c.fillText("dAI", 40, 65);
+    c.textAlign = "right";
+    c.fillText(new Date().toLocaleTimeString("sl-SI"), 984, 65);
+    c.fillStyle = DARK;
+    c.fillRect(40, 90, 944, 3);
+
+    // aktivnost cez celo sirino, najvecje na zaslonu
+    c.textAlign = "left";
+    c.font = "bold 160px sans-serif";
+    c.fillStyle = COLORS[label] || GRAY;
+    c.fillText(label || "čakam…", 40, 250, 944);
+
+    // zvok + trak glasnosti v isti barvi
+    c.font = "bold 70px sans-serif";
+    c.fillStyle = COLORS[current_mic] || GRAY;
+    c.fillText(current_mic || "čakam…", 40, 350, 460);
+
+    c.fillStyle = DARK;
+    c.fillRect(520, 305, 464, 40);
+    c.fillStyle = COLORS[current_mic] || GRAY;
+    c.fillRect(520, 305, 464 * Math.min(current_rms * 5, 1), 40);
+
+    // spodaj: dve veliki stevilki z majhno oznako nad njima
+    c.font = "bold 48px sans-serif";
+    c.fillStyle = GRAY;
+    c.fillText("fokus", 40, 445);
+    c.fillText("produktivnost", 560, 445);
+
+    c.font = "bold 110px sans-serif";
+    c.fillStyle = WHITE;
+    c.fillText(format_time(Math.floor(streak)), 40, 560);
+    c.fillStyle = COLORS.DELO;
+    c.fillText("--", 560, 560);
+
+    left_texture.needsUpdate = true;
+}
+
 function show_desk(gltf) {
     scene.add(gltf.scene);
+    enable_shadows(gltf.scene);
     const laptop_screen = gltf.scene.getObjectByName("Screen_Laptop");
     laptop_screen.material = new THREE.MeshBasicMaterial({ map: screen_texture });
 }
@@ -102,6 +228,8 @@ async function update_state() {
             // null pomeni, da model še nima stabilne oznake
             draw_screen(state.imu || "čakam…", state.mic || "čakam…");
             imu_label = state.imu;
+            current_mic = state.mic;
+            current_rms = state.rms || 0;
         }
     } catch (error) {
         // server ni dosegljiv, stanja ne poznamo
@@ -115,6 +243,19 @@ async function update_state() {
     }
 
     screen_texture.needsUpdate = true;
+
+    // monitorja
+    const label = test_label || imu_label;
+
+    const now = Date.now();
+    if (label === "DELO") {
+        streak += (now - last_streak_time) / 1000;
+    } else {
+        streak = 0;
+    }
+    last_streak_time = now;
+
+    draw_left(label);
 
     setTimeout(update_state, 250);
 }
@@ -154,6 +295,7 @@ const POSES = {
 
 function show_person(gltf) {
     const person = gltf.scene;
+    enable_shadows(person);
     person.rotation.y = Math.PI;  // v Blenderju gleda v drugo smer, zasukamo za 180°
     person.position.set(0, 0, 0.35);
     scene.add(person);
@@ -260,6 +402,7 @@ phone_texture.wrapT = THREE.RepeatWrapping;
 
 function show_phone(gltf) {
     phone = gltf.scene;
+    enable_shadows(phone);
     phone.position.copy(PHONE_ON_DESK_POSITION);
     phone.rotation.x = PHONE_ON_DESK_ROTATION[0];
     phone.rotation.y = PHONE_ON_DESK_ROTATION[1];
@@ -267,6 +410,20 @@ function show_phone(gltf) {
 
     const phone_screen = phone.getObjectByName("Screen_Telefon");
     phone_screen.material = new THREE.MeshBasicMaterial({ map: phone_texture });
+}
+
+function show_monitors(gltf) {
+    const monitors = gltf.scene;
+    monitors.position.set(-0.32, 1.05, -0.285);
+    monitors.rotation.y = 0.22;
+    enable_shadows(monitors);
+    scene.add(monitors);
+    const right_monitor = monitors.clone();
+    right_monitor.position.set(0.32, 1.05, -0.285);
+    right_monitor.rotation.y = -0.22;
+    scene.add(right_monitor);
+    put_texture_on_screen(monitors, left_texture);
+    put_texture_on_screen(right_monitor, right_texture);
 }
 
 function move_phone(dt) {
@@ -302,6 +459,7 @@ const loader = new GLTFLoader();
 loader.load("/static/models/miza.glb", show_desk);
 loader.load("/static/models/oseba.glb", show_person);
 loader.load("/static/models/telefon.glb", show_phone);
+loader.load("/static/models/monitor.glb", show_monitors);
 
 const clock = new THREE.Clock();
 
