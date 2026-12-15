@@ -15,7 +15,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 MODELS_DIR = ROOT_DIR / "models"
 IMU_MODEL_PATH = MODELS_DIR / "imu_cnn.pt"
 MIC_MODEL_PATH = MODELS_DIR / "mic_cnn.pt"
-
+DB_PATH = ROOT_DIR / "dai.db"
 
 # STM32 povezava
 

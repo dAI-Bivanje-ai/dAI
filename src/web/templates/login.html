@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="sl">
+  <head>
+    <meta charset="utf-8">
+    <title>dAI prijava</title>
+  </head>
+  <body>
+    <h1>Prijava</h1>
+
+    {% if error %}
+    <p>{{ error }}</p>
+    {% endif %}
+
+    <form method="post">
+      <label>Uporabniško ime <input name="username" required></label>
+      <label>Geslo <input name="password" type="password" required></label>
+      <button>Prijavi se</button>
+    </form>
+
+  </body>
+</html>

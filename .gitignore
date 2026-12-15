@@ -54,3 +54,6 @@ docs/website-handoff.md
 node_modules/
 docs/HANDOFF.md
 *.blend1
+
+# Database
+*.db

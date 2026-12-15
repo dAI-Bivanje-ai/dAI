@@ -1,7 +1,7 @@
 import sqlite3
 
 from src.config import DB_PATH
-from werkzeug.security import generate_password_hash
+from werkzeug.security import generate_password_hash, check_password_hash
 
 
 def create_tables():
@@ -48,6 +48,26 @@ def add_user(username, password):
         return False
     finally:
         conn.close()
+
+
+def check_user(username, password):
+
+    conn = sqlite3.connect(DB_PATH)
+
+    row = conn.execute(
+        "SELECT id, password_hash FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+
+    conn.close()
+
+    if row is None:
+        return None
+
+    if check_password_hash(row[1], password):
+        return row[0]
+
+    return None
 
 
 if __name__ == "__main__":
