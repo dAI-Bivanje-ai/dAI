@@ -5,10 +5,10 @@ console.log("three.js verzija:", THREE.REVISION);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2a2d33);
 
-const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
-// ob desni rami osebe, gleda na oba monitorja; roke so spodaj v kadru
-camera.position.set(1.3, 2.5, 1.5);
-camera.lookAt(0.0, 0.92, -0.10);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+// desno zadaj za osebo, nizje kot prej, da zasloni gledajo bolj proti kameri
+camera.position.set(1.0, 1.8, 1.0);
+camera.lookAt(-0.05, 0.95, -0.15);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 
@@ -176,7 +176,7 @@ function draw_left(label) {
     c.fillStyle = DARK;
     c.fillRect(520, 305, 464, 40);
     c.fillStyle = COLORS[current_mic] || GRAY;
-    c.fillRect(520, 305, 464 * Math.min(current_rms * 5, 1), 40);
+    c.fillRect(520, 305, 464 * Math.min(current_rms * 12, 1), 40);
 
     // spodaj: dve veliki stevilki z majhno oznako nad njima
     c.font = "bold 48px sans-serif";
@@ -188,7 +188,9 @@ function draw_left(label) {
     c.fillStyle = WHITE;
     c.fillText(format_time(Math.floor(streak)), 40, 560);
     c.fillStyle = COLORS.DELO;
-    c.fillText("--", 560, 560);
+    const total = seconds_delo + seconds_telefon;
+    const productivity = total === 0 ? 0 : Math.round(seconds_delo / total * 100);
+    c.fillText(productivity + " %", 560, 560);
 
     left_texture.needsUpdate = true;
 }
@@ -220,11 +222,11 @@ function share_at(i) {
 // en kvadratek legende; vrne x, kjer se zacne naslednji
 function draw_legend_item(c, x, color, text) {
     c.fillStyle = color;
-    c.fillRect(x, 560, 28, 28);
+    c.fillRect(x, 556, 32, 32);
     c.fillStyle = GRAY;
     c.textAlign = "left";
-    c.fillText(text, x + 38, 587);
-    return x + 38 + c.measureText(text).width + 34;
+    c.fillText(text, x + 42, 587);
+    return x + 42 + c.measureText(text).width + 24;
 }
 
 function draw_right() {
@@ -275,31 +277,31 @@ function draw_right() {
             }
         }
         c.strokeStyle = WHITE;
-        c.lineWidth = 7;
+        c.lineWidth = 10;
         c.lineJoin = "round";
         c.stroke();
     }
 
-    c.font = "bold 36px sans-serif";
+    c.font = "bold 44px sans-serif";
     c.fillStyle = GRAY;
     c.textAlign = "left";
-    c.fillText("produktivnost", 40, 140);
+    c.fillText("produktivnost", 40, 250);
 
     //aktivnost - tanek trak, vsaka sekunda v barvi oznake IMU
     for (let i = 0; i < history.length; i++) {
         c.fillStyle = COLORS[history[i].imu] || DARK;
-        c.fillRect(40 + (start + i) * 8, 295, 7, 34);
+        c.fillRect(40 + (start + i) * 8, 290, 8, 44);
     }
 
     //glasnost - stolpci, visina je rms, barva je oznaka MIC dno je y 530
     for (let i = 0; i < history.length; i++) {
-        const h = Math.max(4, Math.min(history[i].rms * 5, 1) * 170);
+        const h = Math.max(4, Math.min(history[i].rms * 12, 1) * 170);
         c.fillStyle = COLORS[history[i].mic] || SILENCE;
-        c.fillRect(40 + (start + i) * 8, 530 - h, 6, h);
+        c.fillRect(40 + (start + i) * 8, 530 - h, 8, h);
     }
 
     // prag tisine 0.01 iz config.py preracunan na visino stolpcev
-    const threshold_y = 530 - 0.01 * 5 * 170;
+    const threshold_y = 530 - 0.01 * 12 * 170;
     c.setLineDash([12, 10]);
     c.strokeStyle = WHITE;
     c.lineWidth = 2;
@@ -309,13 +311,13 @@ function draw_right() {
     c.stroke();
     c.setLineDash([]);
 
-    c.font = "bold 36px sans-serif";
+    c.font = "bold 44px sans-serif";
     c.fillStyle = GRAY;
     c.textAlign = "left";
-    c.fillText("glasnost", 40, 365);
+    c.fillText("glasnost", 40, 400);
 
     // legenda - levo barve aktivnosti desno barve zvoka
-    c.font = "bold 30px sans-serif";
+    c.font = "bold 36px sans-serif";
     let x = 40;
     x = draw_legend_item(c, x, COLORS.DELO, "delo");
     x = draw_legend_item(c, x, COLORS.TELEFON, "telefon");
@@ -575,7 +577,7 @@ function show_monitors(gltf) {
     scene.add(monitors);
     const right_monitor = monitors.clone();
     right_monitor.position.set(0.32, 1.05, -0.285);
-    right_monitor.rotation.y = -0.22;
+    right_monitor.rotation.y = -0.08;
     scene.add(right_monitor);
     put_texture_on_screen(monitors, left_texture);
     put_texture_on_screen(right_monitor, right_texture);
