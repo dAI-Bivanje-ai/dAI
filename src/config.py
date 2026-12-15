@@ -30,7 +30,8 @@ SERIAL_READ_SIZE = 2048
 SERIAL_TIMEOUT_SECONDS = 1
 
 # pavze med ukazi, ko zaganjamo stream
-SERIAL_COMMAND_DELAY_SECONDS = 0.1  # po vsakem CONFIG ukazu
+# pri 0.1 s STM32 izgubi CONFIG ukaz (mic ostane izklopljen), 0.2 s še dela
+SERIAL_COMMAND_DELAY_SECONDS = 0.5  # po vsakem CONFIG ukazu
 SERIAL_STREAM_DELAY_SECONDS = 0.5  # po OFF in po STREAM
 # pavza preden se spet poskusimo povezat
 SERIAL_RECONNECT_DELAY_SECONDS = 1
@@ -134,18 +135,34 @@ NOTIFICATIONS = {
 # realtime
 
 # koliko sekund ACC in GYRO vzorcev drži SignalBuffer
-IMU_BUFFER_SECONDS = 8.0
+IMU_BUFFER_SECONDS = 4.0
 
 # buffer je pripravljen, ko ima vsaj 95 % vzorcev, ki jih pričakujemo
 # (prava frekvenca je lahko malo nižja, npr. 24.7 Hz namesto 25 Hz)
 BUFFER_READY_RATIO = 0.95
 
 # model kličemo na vsakih N sekund, ne na vsak N-ti paket,
-# ker firmware lahko pošilja različno velike pakete (prej ~120/s, zdaj ~10/s)
-# stabilizator rabi 9 od 10 enakih napovedi, zato menjava traja okoli 3 s + 9 * N
+# ker firmware lahko pošilja različno velike pakete (STREAM ~120/s, snemanje ~10/s)
+# stabilizator rabi 4 od 5 enakih napovedi, zato menjava traja okoli 3 s + 4 * N
+# ena MIC napoved traja okoli 7 ms, zato jo lahko delamo pogosto
 IMU_PREDICT_EVERY_SECONDS = 0.1
-MIC_PREDICT_EVERY_SECONDS = 0.8
+MIC_PREDICT_EVERY_SECONDS = 0.2
 
-# novo stanje sprejmemo šele, ko je vsaj 9 od zadnjih 10 napovedi enakih
-STABLE_PREDICTION_WINDOW = 10
-STABLE_PREDICTION_RATIO = 0.90
+# konzola izpiše stanje na vsakih N sekund (ne samo ob spremembi)
+PRINT_EVERY_SECONDS = 1.0
+
+# IMU: novo stanje sprejmemo šele, ko so vsaj 4 od zadnjih 5 napovedi enake
+IMU_STABLE_PREDICTION_WINDOW = 5
+IMU_STABLE_PREDICTION_RATIO = 0.8
+
+# MIC: enako, 4 od zadnjih 5 napovedi
+MIC_STABLE_PREDICTION_WINDOW = 5
+MIC_STABLE_PREDICTION_RATIO = 0.8
+
+
+# spletna stran
+
+# samo 127.0.0.1, da stran vidiš le na tem računalniku
+WEB_HOST = "127.0.0.1"
+# port 5000 na macOS zaseda AirPlay (ControlCenter)
+WEB_PORT = 8000

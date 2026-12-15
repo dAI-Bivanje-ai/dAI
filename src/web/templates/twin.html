@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="sl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>dAI – 3D</title>
+    <style>
+        /* brez robov, da 3D platno pokrije celo okno */
+        body {
+            margin: 0;
+        }
+
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "/static/vendor/three/three.module.js",
+                "three/addons/": "/static/vendor/three/addons/"
+            }
+        }
+    </script>
+
+    <script type="module" src="/static/js/twin.js"></script>
+</body>
+</html>

@@ -27,7 +27,6 @@ class PredictionStabilizer:
         """
         self.window: deque[str] = deque(maxlen=window_size)
         self.min_ratio = min_ratio
-        self.last_confirmed: str | None = None
 
     def update(self, label: str | None) -> str | None:
         """
@@ -35,7 +34,7 @@ class PredictionStabilizer:
 
         Vrne:
         - None, če še ni dovolj napovedi ali stanje ni stabilno,
-        - ime razreda, če je potrjen nov stabilen razred.
+        - ime razreda, ko je stanje stabilno.
         """
         if label is None:
             return None
@@ -51,5 +50,4 @@ class PredictionStabilizer:
         if count / len(self.window) < self.min_ratio:
             return None
 
-        self.last_confirmed = most_common_label
         return most_common_label

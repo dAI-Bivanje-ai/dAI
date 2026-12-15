@@ -100,10 +100,10 @@ Primer zagona realtime aplikacije CLI:
 python -m src.realtime.main_rt
 ```
 
-Če se uporablja GUI:
+Spletna aplikacija (http://localhost:8000):
 
 ```bash
-python -m src.realtime.gui_rt
+python -m src.web.app
 ```
 
 Točen ukaz je odvisen od trenutne strukture entrypointov v repozitoriju.

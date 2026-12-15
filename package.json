@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@types/three": "^0.170.0"
+  }
+}

@@ -8,8 +8,7 @@ stabilizacijo napovedi in izpis stanja s pripadajočimi opozorili.
 
 import logging
 import time
-from collections import Counter, deque
-from dataclasses import dataclass
+from collections import deque
 
 import numpy as np
 import torch
@@ -35,130 +34,24 @@ from src.config import (
     MIC_STFT_WINDOW_SECONDS,
     NOTIFICATIONS,
     NUM_MIC_CLASSES,
+    PRINT_EVERY_SECONDS,
     SILENCE_LABEL,
-    STABLE_PREDICTION_RATIO,
-    STABLE_PREDICTION_WINDOW,
+    IMU_STABLE_PREDICTION_RATIO,
+    IMU_STABLE_PREDICTION_WINDOW,
+    MIC_STABLE_PREDICTION_RATIO,
+    MIC_STABLE_PREDICTION_WINDOW,
 )
 from src.model.cnn_model import CNNModel as IMUModel, load_imu_checkpoint
 from src.model.cnn_model_mic import CNNModel as MicModel
 from src.realtime.packet_parser import LivePacketParser
+from src.realtime.prediction_stabilizer import PredictionStabilizer
 from src.realtime.preproc_rt import MicRealtimePreprocessor, RealtimePreprocessor
 from src.realtime.serial_reader import LiveSerialReader
 from src.realtime.signal_buffer import SignalBuffer
 
-
-@dataclass(frozen=True)
-class RealtimeConfig:
-    """
-    Nastavitve za realtime zanko.
-
-    Vrednosti pridejo iz src/config.py, tu so samo zbrane skupaj.
-    """
-
-    # frekvence senzorjev, ki jih pričakujemo
-    acc_sample_rate: float = ACC_SAMPLE_RATE
-    gyro_sample_rate: float = GYRO_SAMPLE_RATE
-    mic_sample_rate: float = MIC_SAMPLE_RATE
-
-    # koliko sekund ACC in GYRO vzorcev drži SignalBuffer
-    imu_window_seconds: float = IMU_BUFFER_SECONDS
-
-    # dolžina enega mic segmenta, mora bit enaka kot pri treningu (186 frame-ov)
-    mic_segment_seconds: float = MIC_IMAGE_SECONDS
-
-    # STFT za mikrofon: 0.032 s pri 8000 Hz je 256 vzorcev
-    mic_stft_window_seconds: float = MIC_STFT_WINDOW_SECONDS
-    # okna se prekrivajo za polovico
-    mic_stft_overlap: float = MIC_STFT_OVERLAP
-
-    # če je rms pod tem pragom, je tišina in mic modela ne kličemo
-    mic_rms_threshold: float = MIC_RMS_SILENCE_THRESHOLD
-
-    # s tem pomnožimo surove int16 vrednosti, da dobimo fizikalne enote
-    acc_resolution: float = ACC_RESOLUTION
-    gyro_resolution: float = GYRO_RESOLUTION
-
-    # buffer je pripravljen, ko ima vsaj 95 % vzorcev, ki jih pričakujemo
-    # (prava frekvenca je lahko malo nižja, npr. 24.7 Hz namesto 25 Hz)
-    buffer_ready_ratio: float = BUFFER_READY_RATIO
-
-    # model kličemo samo na vsak N-ti paket, ker je predobdelava počasna
-    imu_predict_every_seconds: float = IMU_PREDICT_EVERY_SECONDS
-    mic_predict_every_seconds: float = MIC_PREDICT_EVERY_SECONDS
-
-    # novo stanje sprejmemo šele, ko je dovolj zadnjih napovedi enakih
-    stable_prediction_window: int = STABLE_PREDICTION_WINDOW
-    stable_prediction_ratio: float = STABLE_PREDICTION_RATIO
-
-
-CONFIG = RealtimeConfig()
-
-
-class PredictionStabilizer:
-    """
-    Stabilizira realtime napovedi modela.
-
-    Hrani zadnjih N napovedi in potrdi razred šele,
-    ko dovolj velik delež napovedi kaže na isti razred.
-    """
-
-    def __init__(self, window_size: int, min_ratio: float) -> None:
-        """
-        Inicializira stabilizator.
-
-        Args:
-            window_size: int - velikost drsečega okna zadnjih napovedi
-            min_ratio: float - najmanjši delež enakih napovedi za potrditev
-        """
-        # Sliding window zadnjih N predictionov.
-        self.window: deque[str] = deque(maxlen=window_size)
-
-        # Minimalni delež enakih predictionov 90 %.
-        self.min_ratio = min_ratio
-
-        # Zadnji že potrjeni razred.
-        # To prepreči, da bi isti stabilen razred izpisovali znova in znova.
-        self.last_confirmed: str | None = None
-
-    def update(self, label: str | None) -> str | None:
-        """
-        Doda novo napoved in vrne stabilen razred, če je dovolj zanesljiv.
-
-        Vrne:
-        - None, če še ni dovolj napovedi ali stanje ni stabilno,
-        - ime razreda, če je potrjen nov stabilen razred.
-        """
-
-        if label is None:
-            return None
-
-        self.window.append(label)
-
-        # Dokler okno ni polno, še ne odločamo.
-        if len(self.window) < self.window.maxlen:
-            return None
-
-        # Preštejemo, kateri razred je najpogostejši v zadnjih N napovedih.
-        label_counts = Counter(self.window)
-        most_common_label, count = label_counts.most_common(1)[0]
-
-        ratio = count / len(self.window)
-
-        # Če najpogostejši razred ne doseže praga, stanje še ni stabilno.
-        if ratio < self.min_ratio:
-            return None
-
-        # Če je to isti razred kot zadnjič, ga ne izpišemo ponovno.
-        if most_common_label == self.last_confirmed:
-            return None
-
-        self.last_confirmed = most_common_label
-        return most_common_label
-
-
 # Mikrofon hrani zadnjih ~3 sekunde zvoka (en segment).
 # 2.992 s * 8000 Hz = 23936 vzorcev.
-MIC_MAXLEN = int(CONFIG.mic_segment_seconds * CONFIG.mic_sample_rate)
+MIC_MAXLEN = int(MIC_IMAGE_SECONDS * MIC_SAMPLE_RATE)
 
 
 def load_mic_model() -> tuple[MicModel, float, float]:
@@ -222,7 +115,7 @@ def run_mic_inference(
     """
 
     # Če ni vzorcev inference preskočimo
-    if not mic_buf:
+    if len(mic_buf) < MIC_MAXLEN:
         return None, 0.0
 
     # Deque pretvorimo v NumPy array.
@@ -243,6 +136,10 @@ def run_mic_inference(
     return MIC_CLASSES[pred], rms
 
 
+# Kdaj smo nazadnje izpisali stanje, da konzola izpiše enkrat na sekundo.
+last_print_time = 0.0
+
+
 def print_status(imu_label: str | None, mic_label: str | None, rms: float) -> None:
     """
     Izpiše trenutno stanje sistema.
@@ -250,6 +147,15 @@ def print_status(imu_label: str | None, mic_label: str | None, rms: float) -> No
     Združi zadnjo IMU napoved in zadnjo MIC napoved.
     Če obstaja opozorilo za to kombinacijo, ga doda na konec izpisa.
     """
+    global last_print_time
+
+    # on_update se kliče po vsaki napovedi (do 10x na sekundo),
+    # izpišemo pa samo enkrat na PRINT_EVERY_SECONDS.
+    now = time.monotonic()
+    if now - last_print_time < PRINT_EVERY_SECONDS:
+        return
+    last_print_time = now
+
     # Če IMU še ni dal napovedi, izpišemo vprašaj.
     imu_str = imu_label or "?"
 
@@ -266,7 +172,7 @@ def print_status(imu_label: str | None, mic_label: str | None, rms: float) -> No
     print(f"IMU={imu_str}  MIC={mic_str}  (rms={rms:.4f}){notif_str}")
 
 
-def run() -> None:
+def run_pipeline(on_update, reader):
     """
     Glavna realtime zanka.
 
@@ -296,39 +202,38 @@ def run() -> None:
     mic_preprocessor = MicRealtimePreprocessor(
         log_min=log_min,
         log_max=log_max,
-        sample_rate=CONFIG.mic_sample_rate,
-        segment_seconds=CONFIG.mic_segment_seconds,
-        stft_window_seconds=CONFIG.mic_stft_window_seconds,
-        stft_overlap=CONFIG.mic_stft_overlap,
-        rms_threshold=CONFIG.mic_rms_threshold,
+        sample_rate=MIC_SAMPLE_RATE,
+        segment_seconds=MIC_IMAGE_SECONDS,
+        stft_window_seconds=MIC_STFT_WINDOW_SECONDS,
+        stft_overlap=MIC_STFT_OVERLAP,
+        rms_threshold=MIC_RMS_SILENCE_THRESHOLD,
     )
 
     # Parser iz surovih bajtov naredi strukturirane pakete.
     parser = LivePacketParser()
     # Reader skrbi za serial povezavo s STM32 in vrača bajte
-    reader = LiveSerialReader()
     # SignalBuffer skrbi za ACC in GYRO.
     # Sam pobere pravilne chunke, pretvori vrednosti v fizikalne enote in hrani ločeni okni za ACC in GYRO
     signal_buffer = SignalBuffer(
-        window_seconds=CONFIG.imu_window_seconds,
-        acc_sample_rate=CONFIG.acc_sample_rate,
-        gyro_sample_rate=CONFIG.gyro_sample_rate,
-        acc_resolution=CONFIG.acc_resolution,
-        gyro_resolution=CONFIG.gyro_resolution,
-        ready_ratio=CONFIG.buffer_ready_ratio,
+        window_seconds=IMU_BUFFER_SECONDS,
+        acc_sample_rate=ACC_SAMPLE_RATE,
+        gyro_sample_rate=GYRO_SAMPLE_RATE,
+        acc_resolution=ACC_RESOLUTION,
+        gyro_resolution=GYRO_RESOLUTION,
+        ready_ratio=BUFFER_READY_RATIO,
     )
     # Mikrofon ostane v ločenem bufferju ker je 1D.
     mic_buf: deque = deque(maxlen=MIC_MAXLEN)
 
     # Ustvarimo stabilizatorja
     imu_stabilizer = PredictionStabilizer(
-        window_size=CONFIG.stable_prediction_window,
-        min_ratio=CONFIG.stable_prediction_ratio,
+        window_size=IMU_STABLE_PREDICTION_WINDOW,
+        min_ratio=IMU_STABLE_PREDICTION_RATIO,
     )
 
     mic_stabilizer = PredictionStabilizer(
-        window_size=CONFIG.stable_prediction_window,
-        min_ratio=CONFIG.stable_prediction_ratio,
+        window_size=MIC_STABLE_PREDICTION_WINDOW,
+        min_ratio=MIC_STABLE_PREDICTION_RATIO,
     )
 
     # kdaj smo nazadnje klicali vsak model (monotonic ne skoči, ko se ura sinhronizira)
@@ -360,7 +265,7 @@ def run() -> None:
                 now = time.monotonic()
 
                 # IMU napoved na vsakih imu_predict_every_seconds sekund
-                if now - last_imu_time >= CONFIG.imu_predict_every_seconds:
+                if now - last_imu_time >= IMU_PREDICT_EVERY_SECONDS:
                     last_imu_time = now
 
                     acc_window, gyro_window = signal_buffer.get_window()
@@ -375,9 +280,10 @@ def run() -> None:
                     # Če model vrne oznako, jo shranimo kot zadnje znano IMU stanje.
                     if stable_imu_label is not None:
                         last_imu_label = stable_imu_label
-                        print_status(last_imu_label, last_mic_label, last_rms)
-                # MIC napoved redkeje, ker je mikrofonski segment daljši
-                if now - last_mic_time >= CONFIG.mic_predict_every_seconds:
+                    # po vsaki napovedi, da stran dobi svež rms in čas
+                    on_update(last_imu_label, last_mic_label, last_rms)
+                # MIC napoved na vsakih MIC_PREDICT_EVERY_SECONDS sekund
+                if now - last_mic_time >= MIC_PREDICT_EVERY_SECONDS:
                     last_mic_time = now
 
                     mic_label, rms = run_mic_inference(
@@ -388,7 +294,7 @@ def run() -> None:
 
                     if stable_mic_label is not None:
                         last_mic_label = stable_mic_label
-                        print_status(last_imu_label, last_mic_label, last_rms)
+                    on_update(last_imu_label, last_mic_label, last_rms)
 
     except KeyboardInterrupt:
         # CTRL + C
@@ -403,4 +309,6 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    run()
+    reader = LiveSerialReader()
+    # print("run_pipeline zagnan")
+    run_pipeline(print_status, reader)
