@@ -5,10 +5,10 @@ console.log("three.js verzija:", THREE.REVISION);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2a2d33);
 
-const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 100);
-// ob desni rami osebe, gleda na oba monitorja; roke so spodaj v kadru
-camera.position.set(1.3, 2.5, 1.5);
-camera.lookAt(0.0, 0.92, -0.10);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+// desno zadaj za osebo, nizje kot prej, da zasloni gledajo bolj proti kameri
+camera.position.set(1.0, 1.8, 1.0);
+camera.lookAt(-0.05, 0.95, -0.15);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 
@@ -104,6 +104,8 @@ const right_canvas = document.createElement("canvas");
 right_canvas.width = 2048;
 right_canvas.height = 1200;
 const right_ctx = right_canvas.getContext("2d");
+right_ctx.scale(2, 2);
+
 
 const right_texture = new THREE.CanvasTexture(right_canvas);
 right_texture.flipY = false;
@@ -174,7 +176,7 @@ function draw_left(label) {
     c.fillStyle = DARK;
     c.fillRect(520, 305, 464, 40);
     c.fillStyle = COLORS[current_mic] || GRAY;
-    c.fillRect(520, 305, 464 * Math.min(current_rms * 5, 1), 40);
+    c.fillRect(520, 305, 464 * Math.min(current_rms * 12, 1), 40);
 
     // spodaj: dve veliki stevilki z majhno oznako nad njima
     c.font = "bold 48px sans-serif";
@@ -186,9 +188,145 @@ function draw_left(label) {
     c.fillStyle = WHITE;
     c.fillText(format_time(Math.floor(streak)), 40, 560);
     c.fillStyle = COLORS.DELO;
-    c.fillText("--", 560, 560);
+    const total = seconds_delo + seconds_telefon;
+    const productivity = total === 0 ? 0 : Math.round(seconds_delo / total * 100);
+    c.fillText(productivity + " %", 560, 560);
 
     left_texture.needsUpdate = true;
+}
+const SILENCE = "#5f6670";      // barva za tisino na grafu
+const HISTORY_LENGTH = 118;     // 118 stolpcev * 8 px = 944 px = sirina grafa
+const history = [];             // en zapis na sekundo: { imu, mic, rms }
+let last_sample_time = Date.now();
+let seconds_delo = 0;
+let seconds_telefon = 0;
+
+// delez dela v zadnjih 30 sekundah do zapisa i (med 0 in 1)
+function share_at(i) {
+    let delo = 0;
+    let total = 0;
+    for (let k = Math.max(0, i - 29); k <= i; k++) {
+        if (history[k].imu === "DELO") {
+            delo++;
+        }
+        if (history[k].imu) {
+            total++;
+        }
+    }
+    if (total === 0) {
+        return 0;
+    }
+    return delo / total;
+}
+
+// en kvadratek legende; vrne x, kjer se zacne naslednji
+function draw_legend_item(c, x, color, text) {
+    c.fillStyle = color;
+    c.fillRect(x, 556, 32, 32);
+    c.fillStyle = GRAY;
+    c.textAlign = "left";
+    c.fillText(text, x + 42, 587);
+    return x + 42 + c.measureText(text).width + 24;
+}
+
+function draw_right() {
+    const c = right_ctx;
+    c.fillStyle = "#111418";
+    c.fillRect(0, 0, 1024, 600);
+    c.textBaseline = "alphabetic";
+
+    // glava - naslov levo trenutni delez dela desno
+    c.font = "bold 48px sans-serif";
+    c.fillStyle = GRAY;
+    c.textAlign = "left";
+    c.fillText("Zadnji 2 min", 40, 62);
+
+    let now_share = 0;
+    if (history.length > 0) {
+        now_share = share_at(history.length - 1);
+    }
+    c.textAlign = "right";
+    c.fillStyle = COLORS.DELO;
+    c.fillText(Math.round(now_share * 100) + " % dela", 984, 62);
+
+    c.fillStyle = DARK;
+    c.fillRect(40, 84, 944, 3);
+
+    // prazen prostor levo ce se nimamo 2 minut zapisov
+    const start = HISTORY_LENGTH - history.length;
+
+    //produktivnost je bela crta od y 280 (0 %) do y 110 (100 %)
+    c.setLineDash([12, 10]);
+    c.strokeStyle = DARK;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(40, 195);
+    c.lineTo(984, 195);
+    c.stroke();
+    c.setLineDash([]);
+
+    if (history.length > 1) {
+        c.beginPath();
+        for (let i = 0; i < history.length; i++) {
+            const x = 40 + (start + i) * 8 + 3;
+            const y = 280 - share_at(i) * 170;
+            if (i === 0) {
+                c.moveTo(x, y);
+            } else {
+                c.lineTo(x, y);
+            }
+        }
+        c.strokeStyle = WHITE;
+        c.lineWidth = 10;
+        c.lineJoin = "round";
+        c.stroke();
+    }
+
+    c.font = "bold 44px sans-serif";
+    c.fillStyle = GRAY;
+    c.textAlign = "left";
+    c.fillText("produktivnost", 40, 250);
+
+    //aktivnost - tanek trak, vsaka sekunda v barvi oznake IMU
+    for (let i = 0; i < history.length; i++) {
+        c.fillStyle = COLORS[history[i].imu] || DARK;
+        c.fillRect(40 + (start + i) * 8, 290, 8, 44);
+    }
+
+    //glasnost - stolpci, visina je rms, barva je oznaka MIC dno je y 530
+    for (let i = 0; i < history.length; i++) {
+        const h = Math.max(4, Math.min(history[i].rms * 12, 1) * 170);
+        c.fillStyle = COLORS[history[i].mic] || SILENCE;
+        c.fillRect(40 + (start + i) * 8, 530 - h, 8, h);
+    }
+
+    // prag tisine 0.01 iz config.py preracunan na visino stolpcev
+    const threshold_y = 530 - 0.01 * 12 * 170;
+    c.setLineDash([12, 10]);
+    c.strokeStyle = WHITE;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(40, threshold_y);
+    c.lineTo(984, threshold_y);
+    c.stroke();
+    c.setLineDash([]);
+
+    c.font = "bold 44px sans-serif";
+    c.fillStyle = GRAY;
+    c.textAlign = "left";
+    c.fillText("glasnost", 40, 400);
+
+    // legenda - levo barve aktivnosti desno barve zvoka
+    c.font = "bold 36px sans-serif";
+    let x = 40;
+    x = draw_legend_item(c, x, COLORS.DELO, "delo");
+    x = draw_legend_item(c, x, COLORS.TELEFON, "telefon");
+    x += 20;
+    x = draw_legend_item(c, x, COLORS.GLASBA, "glasba");
+    x = draw_legend_item(c, x, COLORS.POGOVOR, "pogovor");
+    draw_legend_item(c, x, SILENCE, "tišina");
+
+    right_texture.needsUpdate = true;
 }
 
 function show_desk(gltf) {
@@ -256,6 +394,25 @@ async function update_state() {
     last_streak_time = now;
 
     draw_left(label);
+
+    // enkrat na sekundo shranimo zapis za graf in prestejemo cas
+    if (now - last_sample_time >= 1000) {
+        last_sample_time = now;
+
+        history.push({ imu: label, mic: current_mic, rms: current_rms });
+        if (history.length > HISTORY_LENGTH) {
+            history.shift();
+        }
+
+        if (label === "DELO") {
+            seconds_delo++;
+        }
+        if (label === "TELEFON") {
+            seconds_telefon++;
+        }
+
+        draw_right();
+    }
 
     setTimeout(update_state, 250);
 }
@@ -420,7 +577,7 @@ function show_monitors(gltf) {
     scene.add(monitors);
     const right_monitor = monitors.clone();
     right_monitor.position.set(0.32, 1.05, -0.285);
-    right_monitor.rotation.y = -0.22;
+    right_monitor.rotation.y = -0.08;
     scene.add(right_monitor);
     put_texture_on_screen(monitors, left_texture);
     put_texture_on_screen(right_monitor, right_texture);
