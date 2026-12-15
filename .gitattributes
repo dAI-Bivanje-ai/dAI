@@ -1,0 +1,2 @@
+src/web/static/vendor/** linguist-vendored linguist-generated
+*.obj linguist-generated
