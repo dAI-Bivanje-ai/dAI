@@ -34,8 +34,46 @@ controls.saveState();                      // shrani pozicijo kamere za reset
 // tipka R reseta
 window.addEventListener("keydown", function (event) {
     if (event.key === "r" || event.key === "R") {
+        camera_goal = null;
         controls.reset();
     }
+});
+
+// kje in kam gleda kamera za gumbe
+const VIEWS = {
+    pregled: { position: new THREE.Vector3(1.0, 1.8, 1.0), target: new THREE.Vector3(-0.05, 0.95, -0.15) },
+    levi: { position: new THREE.Vector3(-0.17, 1.4, 0.4), target: new THREE.Vector3(-0.32, 1.25, -0.285) },
+    desni: { position: new THREE.Vector3(0.26, 1.4, 0.42), target: new THREE.Vector3(0.32, 1.25, -0.285) },
+};
+let camera_goal = null;   // pogled proti kateremu se kamera vozi
+
+const rotate_button = document.getElementById("rotate-button");
+
+function set_auto_rotate(on) {
+    controls.autoRotate = on;
+    controls.autoRotateSpeed = 1.0;   //hitrost krozenja okol mize
+    rotate_button.classList.toggle("active", on);
+}
+
+function go_to_view(name) {
+    set_auto_rotate(false);
+    camera_goal = VIEWS[name];
+}
+
+document.querySelectorAll("#views [data-view]").forEach(function (button) {
+    button.addEventListener("click", function () {
+        go_to_view(button.dataset.view);
+    });
+});
+
+rotate_button.addEventListener("click", function () {
+    camera_goal = null;
+    set_auto_rotate(!controls.autoRotate);
+});
+
+// ce uporabnik sam prime kamero z misko prekine
+controls.addEventListener("start", function () {
+    camera_goal = null;
 });
 
 const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
@@ -676,6 +714,15 @@ function animate() {
         }
 
         move_phone(dt);
+    }
+    // premikanje kamre proti izbranemu delu ce je izbran
+    if (camera_goal !== null) {
+        const k = 1 - Math.exp(-dt * 4);
+        camera.position.lerp(camera_goal.position, k);
+        controls.target.lerp(camera_goal.target, k);
+        if (camera.position.distanceTo(camera_goal.position) < 0.002) {
+            camera_goal = null;
+        }
     }
     // posodobi kontroliranje kamere
     controls.update();
