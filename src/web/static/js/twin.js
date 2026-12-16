@@ -42,8 +42,8 @@ window.addEventListener("keydown", function (event) {
 // kje in kam gleda kamera za gumbe
 const VIEWS = {
     pregled: { position: new THREE.Vector3(1.0, 1.8, 1.0), target: new THREE.Vector3(-0.05, 0.95, -0.15) },
-    levi: { position: new THREE.Vector3(-0.17, 1.4, 0.4), target: new THREE.Vector3(-0.32, 1.25, -0.285) },
-    desni: { position: new THREE.Vector3(0.26, 1.4, 0.42), target: new THREE.Vector3(0.32, 1.25, -0.285) },
+    levi: { position: new THREE.Vector3(-0.20, 1.10, 0.26), target: new THREE.Vector3(-0.318, 1.05, -0.277) },
+    desni: { position: new THREE.Vector3(0.276, 1.10, 0.271), target: new THREE.Vector3(0.319, 1.05, -0.277) },
 };
 let camera_goal = null;   // pogled proti kateremu se kamera vozi
 
@@ -51,7 +51,7 @@ const rotate_button = document.getElementById("rotate-button");
 
 function set_auto_rotate(on) {
     controls.autoRotate = on;
-    controls.autoRotateSpeed = 1.0;   //hitrost krozenja okol mize
+    controls.autoRotateSpeed = 1.2;   //hitrost krozenja okol mize
     rotate_button.classList.toggle("active", on);
 }
 
