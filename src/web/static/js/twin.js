@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 console.log("three.js verzija:", THREE.REVISION);
 
 const scene = new THREE.Scene();
@@ -18,6 +19,62 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // mehkejši robovi senc
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.05, 0.95, -0.15);   //tocka okoli katere se vrti - sredina mize
+controls.enableDamping = true;             // smoother ustavljanje miske
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.5;                // omejitev da ne gre preblizu mize
+controls.maxDistance = 4;                  // omejitev da ne gre predalec
+controls.maxPolarAngle = Math.PI * 0.48;   // omejitev da ne gre pod mizo
+controls.enablePan = false; // onemogoci right click premikanje kamere
+controls.update();
+controls.saveState();                      // shrani pozicijo kamere za reset
+
+// tipka R reseta
+window.addEventListener("keydown", function (event) {
+    if (event.key === "r" || event.key === "R") {
+        camera_goal = null;
+        controls.reset();
+    }
+});
+
+// kje in kam gleda kamera za gumbe
+const VIEWS = {
+    pregled: { position: new THREE.Vector3(1.0, 1.8, 1.0), target: new THREE.Vector3(-0.05, 0.95, -0.15) },
+    levi: { position: new THREE.Vector3(-0.20, 1.10, 0.26), target: new THREE.Vector3(-0.318, 1.05, -0.277) },
+    desni: { position: new THREE.Vector3(0.276, 1.10, 0.271), target: new THREE.Vector3(0.319, 1.05, -0.277) },
+};
+let camera_goal = null;   // pogled proti kateremu se kamera vozi
+
+const rotate_button = document.getElementById("rotate-button");
+
+function set_auto_rotate(on) {
+    controls.autoRotate = on;
+    controls.autoRotateSpeed = 1.2;   //hitrost krozenja okol mize
+    rotate_button.classList.toggle("active", on);
+}
+
+function go_to_view(name) {
+    set_auto_rotate(false);
+    camera_goal = VIEWS[name];
+}
+
+document.querySelectorAll("#views [data-view]").forEach(function (button) {
+    button.addEventListener("click", function () {
+        go_to_view(button.dataset.view);
+    });
+});
+
+rotate_button.addEventListener("click", function () {
+    camera_goal = null;
+    set_auto_rotate(!controls.autoRotate);
+});
+
+// ce uporabnik sam prime kamero z misko prekine
+controls.addEventListener("start", function () {
+    camera_goal = null;
+});
 
 const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 const sun_light = new THREE.DirectionalLight(0xffffff, 2);
@@ -658,6 +715,17 @@ function animate() {
 
         move_phone(dt);
     }
+    // premikanje kamre proti izbranemu delu ce je izbran
+    if (camera_goal !== null) {
+        const k = 1 - Math.exp(-dt * 4);
+        camera.position.lerp(camera_goal.position, k);
+        controls.target.lerp(camera_goal.target, k);
+        if (camera.position.distanceTo(camera_goal.position) < 0.002) {
+            camera_goal = null;
+        }
+    }
+    // posodobi kontroliranje kamere
+    controls.update();
 
     renderer.render(scene, camera);
     requestAnimationFrame(animate);

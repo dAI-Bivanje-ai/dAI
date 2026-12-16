@@ -13,9 +13,43 @@
         canvas {
             display: block;
         }
+        /* meni za poglede kamere */
+        #views {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            display: flex;
+            gap: 8px;
+        }
+
+        #views button {
+            padding: 8px 14px;
+            border: 1px solid #3a4049;
+            border-radius: 6px;
+            background: #1b1f24;
+            color: #e6e8eb;
+            font: 600 14px sans-serif;
+            cursor: pointer;
+        }
+
+        #views button:hover {
+            background: #2a2f36;
+        }
+
+        /* gumb za vrtenje, ko je vklopljen */
+        #views button.active {
+            background: #1f9d55;
+            border-color: #1f9d55;
+        }
     </style>
 </head>
 <body>
+    <div id="views">
+        <button data-view="pregled">Pregled</button>
+        <button data-view="levi">Levi monitor</button>
+        <button data-view="desni">Desni monitor</button>
+        <button id="rotate-button">Vrtenje</button>
+    </div>
     <script type="importmap">
         {
             "imports": {
