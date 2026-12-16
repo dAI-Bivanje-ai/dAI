@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 console.log("three.js verzija:", THREE.REVISION);
 
 const scene = new THREE.Scene();
@@ -18,6 +19,23 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;   // mehkejši robovi senc
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-0.05, 0.95, -0.15);   //tocka okoli katere se vrti - sredina mize
+controls.enableDamping = true;             // smoother ustavljanje miske
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.5;                // omejitev da ne gre preblizu mize
+controls.maxDistance = 4;                  // omejitev da ne gre predalec
+controls.maxPolarAngle = Math.PI * 0.48;   // omejitev da ne gre pod mizo
+controls.update();
+controls.saveState();                      // shrani pozicijo kamere za reset
+
+// tipka R reseta
+window.addEventListener("keydown", function (event) {
+    if (event.key === "r" || event.key === "R") {
+        controls.reset();
+    }
+});
 
 const sky_light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 const sun_light = new THREE.DirectionalLight(0xffffff, 2);
@@ -658,7 +676,9 @@ function animate() {
 
         move_phone(dt);
     }
-
+    // posodobi kontroliranje kamere
+    controls.update();
+    
     renderer.render(scene, camera);
     requestAnimationFrame(animate);
 }
