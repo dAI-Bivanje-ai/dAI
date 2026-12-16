@@ -27,6 +27,7 @@ controls.dampingFactor = 0.08;
 controls.minDistance = 0.5;                // omejitev da ne gre preblizu mize
 controls.maxDistance = 4;                  // omejitev da ne gre predalec
 controls.maxPolarAngle = Math.PI * 0.48;   // omejitev da ne gre pod mizo
+controls.enablePan = false; // onemogoci right click premikanje kamere
 controls.update();
 controls.saveState();                      // shrani pozicijo kamere za reset
 
@@ -678,7 +679,7 @@ function animate() {
     }
     // posodobi kontroliranje kamere
     controls.update();
-    
+
     renderer.render(scene, camera);
     requestAnimationFrame(animate);
 }
