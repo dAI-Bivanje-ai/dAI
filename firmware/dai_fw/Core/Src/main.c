@@ -64,6 +64,9 @@ int16_t gyro_xyz[3];
 uint32_t gyro_irq_count;     // wake upi, ki so nastali zaradi prekinitev
 uint32_t gyro_timeout_count; // wake upi, ki so nastali zaradi timeouta (mogli
                              // bi bit 0)
+uint8_t acc_id;
+int16_t acc_xyz[3];
+uint32_t acc_count;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -116,6 +119,36 @@ void gyro_read_xyz(void) {
     gyro_xyz[2] = (data[5] << 8) | data[4];
 }
 
+void acc_write(uint8_t reg, uint8_t value) {
+    HAL_I2C_Mem_Write(&hi2c1, 0x19 << 1, reg, I2C_MEMADD_SIZE_8BIT, &value, 1,
+                      10);
+}
+
+uint8_t acc_read(uint8_t reg) {
+    uint8_t val = 0;
+    HAL_I2C_Mem_Read(&hi2c1, 0x19 << 1, reg, I2C_MEMADD_SIZE_8BIT, &val, 1, 10);
+    return val;
+}
+
+void acc_read_xyz(void) {
+    uint8_t data[7];
+
+    uint8_t reg =
+        0x27 | 0x80; // če je msb bit nastavljen na 1, pomeni auto-increment
+    uint8_t device_address = 0x19;
+    uint8_t addr_adj = device_address << 1;
+
+    HAL_I2C_Mem_Read(&hi2c1, addr_adj, reg, I2C_MEMADD_SIZE_8BIT, data, 7, 10);
+
+    if(data[0] & 0x08) {
+        acc_xyz[0] = ((int16_t)((data[2] << 8) | data[1])) >> 4;
+        acc_xyz[1] = ((int16_t)((data[4] << 8) | data[3])) >> 4;
+        acc_xyz[2] = ((int16_t)((data[6] << 8) | data[5])) >> 4;
+
+        acc_count += 1;
+    }
+}
+
 void ImuTask(void *params) {
 
     __HAL_SPI_ENABLE(&hspi1);
@@ -126,6 +159,11 @@ void ImuTask(void *params) {
 
     gyro_read_xyz();
 
+    acc_id = acc_read(0x0F);
+    acc_write(0x23, 0x88);
+    acc_write(0x20, 0x47);
+    TickType_t last_acc = xTaskGetTickCount();
+
     for(;;) {
         if(ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20)) > 0) {
             gyro_irq_count++;
@@ -133,6 +171,11 @@ void ImuTask(void *params) {
             gyro_timeout_count++;
         }
         gyro_read_xyz();
+
+        if(xTaskGetTickCount() - last_acc >= pdMS_TO_TICKS(40)) {
+            last_acc += pdMS_TO_TICKS(40);
+            acc_read_xyz();
+        }
     }
 }
 /* USER CODE END 0 */
