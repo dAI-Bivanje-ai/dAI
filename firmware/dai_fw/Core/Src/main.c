@@ -87,7 +87,8 @@ int16_t gyro_buf[32][3];
 uint8_t payload[256];
 uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 256
 uint8_t packet_counter;
-uint32_t usb_busy_count; // paketi, ki niso bili poslani
+volatile uint8_t streaming; // 1 = PC zeli podatke
+uint32_t usb_busy_count;    // paketi, ki niso bili poslani
 
 int16_t acc_buf[32][3];
 
@@ -310,7 +311,7 @@ void PacketTask(void *params) {
             len += data_size;
         }
 
-        if(len > 6) {
+        if(len > 6 && streaming == 1) {
             uint32_t time_ms = xTaskGetTickCount();
             uint16_t size_field = len - 6 - 1; // samo chunki, brez casa
 
