@@ -25,7 +25,7 @@ STM32_PID = "5740"
 
 SERIAL_BAUDRATE = 115200
 # koliko bajtov preberemo naenkrat
-SERIAL_READ_SIZE = 2048
+SERIAL_READ_SIZE = 256
 # koliko časa read() čaka na podatke
 SERIAL_TIMEOUT_SECONDS = 1
 
