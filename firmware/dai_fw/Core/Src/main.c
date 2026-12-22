@@ -139,9 +139,10 @@ void gyro_read_xyz(void) {
     HAL_SPI_Receive(&hspi1, data, 6, 10);
     HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);
 
-    gyro_xyz[0] = (data[1] << 8) | data[0];
-    gyro_xyz[1] = (data[3] << 8) | data[2];
-    gyro_xyz[2] = (data[5] << 8) | data[4];
+    // polovica, da se ujema z originalnim firmwarom
+    gyro_xyz[0] = (int16_t)((data[1] << 8) | data[0]) / 2;
+    gyro_xyz[1] = (int16_t)((data[3] << 8) | data[2]) / 2;
+    gyro_xyz[2] = (int16_t)((data[5] << 8) | data[4]) / 2;
 }
 
 void acc_write(uint8_t reg, uint8_t value) {
@@ -166,9 +167,9 @@ uint8_t acc_read_xyz(void) {
     HAL_I2C_Mem_Read(&hi2c1, addr_adj, reg, I2C_MEMADD_SIZE_8BIT, data, 7, 10);
 
     if(data[0] & 0x08) {
-        acc_xyz[0] = ((int16_t)((data[2] << 8) | data[1])) >> 4;
-        acc_xyz[1] = ((int16_t)((data[4] << 8) | data[3])) >> 4;
-        acc_xyz[2] = ((int16_t)((data[6] << 8) | data[5])) >> 4;
+        acc_xyz[0] = (int16_t)((data[2] << 8) | data[1]);
+        acc_xyz[1] = (int16_t)((data[4] << 8) | data[3]);
+        acc_xyz[2] = (int16_t)((data[6] << 8) | data[5]);
 
         acc_count += 1;
         return 1;
