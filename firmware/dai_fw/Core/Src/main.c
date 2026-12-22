@@ -19,17 +19,24 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "cmsis_os.h"
+#include "portmacro.h"
+#include "projdefs.h"
 #include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
+#include "queue.h"
 #include "task.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+typedef struct {
+    uint8_t sensor;
+    int16_t x, y, z;
+    uint32_t time_ms;
+} imu_sample_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -67,6 +74,12 @@ uint32_t gyro_timeout_count; // wake upi, ki so nastali zaradi timeouta (mogli
 uint8_t acc_id;
 int16_t acc_xyz[3];
 uint32_t acc_count;
+
+QueueHandle_t imu_queue;
+uint32_t imu_dropped;
+uint32_t packet_gyro_count;
+uint32_t packet_acc_count;
+uint32_t packet_empty_count;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -130,7 +143,7 @@ uint8_t acc_read(uint8_t reg) {
     return val;
 }
 
-void acc_read_xyz(void) {
+uint8_t acc_read_xyz(void) {
     uint8_t data[7];
 
     uint8_t reg =
@@ -146,7 +159,9 @@ void acc_read_xyz(void) {
         acc_xyz[2] = ((int16_t)((data[6] << 8) | data[5])) >> 4;
 
         acc_count += 1;
+        return 1;
     }
+    return 0;
 }
 
 void ImuTask(void *params) {
@@ -171,10 +186,47 @@ void ImuTask(void *params) {
             gyro_timeout_count++;
         }
         gyro_read_xyz();
+        imu_sample_t g;
+        g.sensor = 1;
+        g.x = gyro_xyz[0];
+        g.y = gyro_xyz[1];
+        g.z = gyro_xyz[2];
+
+        g.time_ms = xTaskGetTickCount();
+
+        if(xQueueSend(imu_queue, &g, 0) != pdPASS) {
+            imu_dropped += 1;
+        }
 
         if(xTaskGetTickCount() - last_acc >= pdMS_TO_TICKS(40)) {
             last_acc += pdMS_TO_TICKS(40);
-            acc_read_xyz();
+            if(acc_read_xyz()) {
+                imu_sample_t a;
+                a.sensor = 2;
+                a.x = acc_xyz[0];
+                a.y = acc_xyz[1];
+                a.z = acc_xyz[2];
+                a.time_ms = xTaskGetTickCount();
+
+                if(xQueueSend(imu_queue, &a, 0) != pdPASS) {
+                    imu_dropped += 1;
+                }
+            }
+        }
+    }
+}
+
+void PacketTask(void *params) {
+    for(;;) {
+        imu_sample_t s;
+        if(xQueueReceive(imu_queue, &s, pdMS_TO_TICKS(20)) == pdPASS) {
+            if(s.sensor == 1) {
+                packet_gyro_count++;
+            } else if(s.sensor == 2) {
+                packet_acc_count++;
+            }
+        } else {
+            packet_empty_count++;
         }
     }
 }
@@ -234,6 +286,12 @@ int main(void) {
 
     /* USER CODE BEGIN RTOS_QUEUES */
     /* add queues, ... */
+    imu_queue = xQueueCreate(32, sizeof(imu_sample_t));
+    if(imu_queue == NULL) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
     /* USER CODE END RTOS_QUEUES */
 
     /* Create the thread(s) */
@@ -247,6 +305,15 @@ int main(void) {
         xTaskCreate(ImuTask, "ImuTask", 256, NULL, 5, &imu_task_handle);
 
     if(imu_ok != pdPASS) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
+
+    BaseType_t packet_ok =
+        xTaskCreate(PacketTask, "PacketTask", 256, NULL, 4, NULL);
+
+    if(packet_ok != pdPASS) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         while(1) {
         }
