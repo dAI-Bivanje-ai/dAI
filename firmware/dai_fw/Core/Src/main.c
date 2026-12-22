@@ -28,6 +28,9 @@
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "task.h"
+#include "usbd_cdc_if.h"
+#include <stdint.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -79,7 +82,15 @@ QueueHandle_t imu_queue;
 uint32_t imu_dropped;
 uint32_t packet_gyro_count;
 uint32_t packet_acc_count;
-uint32_t packet_empty_count;
+
+int16_t gyro_buf[32][3];
+uint8_t payload[256];
+uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 256
+uint8_t packet_counter;
+uint32_t usb_busy_count; // paketi, ki niso bili poslani
+
+int16_t acc_buf[32][3];
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -216,17 +227,125 @@ void ImuTask(void *params) {
     }
 }
 
+// enako kot crc16_compute v data_logger.py
+uint16_t crc16(const uint8_t *data, uint16_t n) {
+    uint16_t crc = 0xFFFF;
+
+    for(int i = 0; i < n; i++) {
+        crc ^= data[i];
+        for(int bit = 0; bit < 8; bit++) {
+            if(crc & 1) {
+                crc = (crc >> 1) ^ 0xA001;
+            } else {
+                crc = crc >> 1;
+            }
+        }
+    }
+    return crc;
+}
+
 void PacketTask(void *params) {
+    TickType_t last_wake = xTaskGetTickCount();
+
     for(;;) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
+
+        uint16_t gyro_n = 0;
+        uint16_t acc_n = 0;
         imu_sample_t s;
-        if(xQueueReceive(imu_queue, &s, pdMS_TO_TICKS(20)) == pdPASS) {
+
+        // najvec 32 vzorcev na krog, da tabeli ne greta cez rob
+        for(int i = 0; i < 32; i++) {
+            if(xQueueReceive(imu_queue, &s, 0) != pdPASS) {
+                break; // vrsta je prazna
+            }
+
             if(s.sensor == 1) {
+                gyro_buf[gyro_n][0] = s.x;
+                gyro_buf[gyro_n][1] = s.y;
+                gyro_buf[gyro_n][2] = s.z;
+                gyro_n++;
                 packet_gyro_count++;
             } else if(s.sensor == 2) {
+                acc_buf[acc_n][0] = s.x;
+                acc_buf[acc_n][1] = s.y;
+                acc_buf[acc_n][2] = s.z;
+                acc_n++;
                 packet_acc_count++;
             }
-        } else {
-            packet_empty_count++;
+        }
+
+        uint16_t len = 6; // prvih 6 bajtov je za cas in velikost
+        if(gyro_n > 0) {
+            uint16_t data_size = gyro_n * 6; // x, y, z po 2 bajta
+            uint16_t size_field = data_size - 1;
+
+            payload[len] = 1; // id: GYRO
+            len++;
+            payload[len] = size_field & 0xFF; // spodnji bajt
+            len++;
+            payload[len] = size_field >> 8; // zgornji bajt
+            len++;
+            payload[len] = 0; // rezervirano
+            len++;
+
+            memcpy(&payload[len], gyro_buf, data_size);
+            len += data_size;
+        }
+
+        if(acc_n > 0) {
+            uint16_t data_size = acc_n * 6;
+            uint16_t size_field = data_size - 1;
+
+            payload[len] = 2; // id: ACC
+            len++;
+            payload[len] = size_field & 0xFF;
+            len++;
+            payload[len] = size_field >> 8;
+            len++;
+            payload[len] = 0;
+            len++;
+
+            memcpy(&payload[len], acc_buf, data_size);
+            len += data_size;
+        }
+
+        if(len > 6) {
+            uint32_t time_ms = xTaskGetTickCount();
+            uint16_t size_field = len - 6 - 1; // samo chunki, brez casa
+
+            memcpy(&payload[0], &time_ms, 4);
+            memcpy(&payload[4], &size_field, 2);
+
+            uint16_t crc = crc16(payload, len);
+            memcpy(&payload[len], &crc, 2);
+            len += 2;
+
+            packet[0] = 0xFF;
+            packet[1] = 0xFF;
+            packet[2] = packet_counter;
+            uint16_t packet_len = 3; // indeks naslednjega prostega bajta
+
+            for(int i = 0; i < len; i++) {
+                if(payload[i] == 0xFF || payload[i] == 0xFE) {
+                    packet[packet_len] = 0xFE;
+                    packet_len++;
+                    packet[packet_len] = payload[i] ^ 0xFE;
+                    packet_len++;
+                } else {
+                    packet[packet_len] = payload[i];
+                    packet_len++;
+                }
+            }
+
+            if(CDC_Transmit_FS(packet, packet_len) != USBD_OK) {
+                usb_busy_count++;
+            }
+
+            packet_counter++;
+            if(packet_counter > 253) {
+                packet_counter = 0;
+            }
         }
     }
 }
