@@ -42,6 +42,8 @@ typedef struct {
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+//PDM - zapis v obliki 0 1
+#define MIC_PDM_HALF 640 // 10 ms PDM podatkov (640 * 16 bitov pri 1.024 MHz)
 
 /* USER CODE END PD */
 
@@ -90,6 +92,12 @@ volatile uint8_t streaming; // 1 = PC zeli podatke
 uint32_t usb_busy_count;    // paketi, ki niso bili poslani
 
 int16_t acc_buf[32][3];
+
+TaskHandle_t mic_task_handle;
+uint16_t pdm_buf[2 * MIC_PDM_HALF]; // DMA pise v krogu - 2 polovici po 10 ms
+volatile uint8_t mic_half;          // katera polovica je pripravljena 0 al 1
+uint32_t mic_block_count;           // obdelane polovice - 100 na s
+uint32_t mic_overrun_count;         // ce mictask zamudi
 
 /* USER CODE END PV */
 
@@ -226,6 +234,23 @@ void ImuTask(void *params) {
                 }
             }
         }
+    }
+}
+void MicTask(void *params) {
+    if(HAL_I2S_Receive_DMA(&hi2s2, pdm_buf, 2 * MIC_PDM_HALF) != HAL_OK) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        vTaskDelete(NULL);
+    }
+
+    for(;;) {
+        // dma zbudi task vsakih 10 ms
+        if(ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1) {
+            mic_overrun_count++;
+        }
+        const uint16_t *pdm = &pdm_buf[mic_half * MIC_PDM_HALF];
+        //obdelava se pride
+        (void)pdm;
+        mic_block_count++;
     }
 }
 
@@ -430,7 +455,13 @@ int main(void)
         }
     }
 
-    BaseType_t packet_ok =
+    if(xTaskCreate(MicTask, "MicTask", 256, NULL, 3, &mic_task_handle) != pdPASS) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
+
+    BaseType_t packet_ok =                                    
         xTaskCreate(PacketTask, "PacketTask", 256, NULL, 4, NULL);
 
     if(packet_ok != pdPASS) {
@@ -747,6 +778,29 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
         BaseType_t woken = pdFALSE;
         vTaskNotifyGiveFromISR(imu_task_handle, &woken);
         portYIELD_FROM_ISR(woken);
+    }
+}
+
+// zbudi MicTask in mu pov kera polovica pdm_buf je polna
+static void mic_notify(uint8_t half) {
+    if(mic_task_handle != NULL) {
+        BaseType_t woken = pdFALSE;
+        mic_half = half;
+        vTaskNotifyGiveFromISR(mic_task_handle, &woken);
+        portYIELD_FROM_ISR(woken);
+    }
+}
+
+//half complete callback - na pou poln klic da notifiaya 
+void HAL_I2S_RxHalfCpltCallback(I2S_HandleTypeDef *hi2s) {
+    if(hi2s->Instance == SPI2) {
+        mic_notify(0);
+    }
+}
+
+void HAL_I2S_RxCpltCallback(I2S_HandleTypeDef *hi2s) {
+    if(hi2s->Instance == SPI2) {
+        mic_notify(1);
     }
 }
 /* USER CODE END 4 */
