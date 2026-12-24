@@ -27,6 +27,7 @@
 #include "queue.h"
 #include "task.h"
 #include "usbd_cdc_if.h"
+#include <math.h
 #include <stdint.h>
 #include <string.h>
 /* USER CODE END Includes */
@@ -42,8 +43,6 @@ typedef struct {
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-//PDM - zapis v obliki 0 1
-#define MIC_PDM_HALF 640 // 10 ms PDM podatkov (640 * 16 bitov pri 1.024 MHz)
 
 /* USER CODE END PD */
 
@@ -94,10 +93,24 @@ uint32_t usb_busy_count;    // paketi, ki niso bili poslani
 int16_t acc_buf[32][3];
 
 TaskHandle_t mic_task_handle;
-uint16_t pdm_buf[2 * MIC_PDM_HALF]; // DMA pise v krogu - 2 polovici po 10 ms
+uint16_t pdm_buf[2 * 640]; // DMA pise v krogu - 2 polovici po 10 ms
 volatile uint8_t mic_half;          // katera polovica je pripravljena 0 al 1
 uint32_t mic_block_count;           // obdelane polovice - 100 na s
 uint32_t mic_overrun_count;         // ce mictask zamudi
+
+// finite impulse response - koncen impulzni odziv
+// nizkopasovni filter ki vsak izhodni vzorec izračuna kot povprečje nekaj prejsnjih, 4 kHz pri 16 kHz, da lahko vzamemo vsak drugi vzorec
+const float mic_fir[31] = {
+    -0.001700f, 0.000000f, 0.002937f, 0.000000f, -0.006730f, 0.000000f,
+    0.014094f, 0.000000f, -0.026785f, 0.000000f, 0.049099f, 0.000000f,
+    -0.096938f, 0.000000f, 0.315620f, 0.500808f, 0.315620f, 0.000000f,
+    -0.096938f, 0.000000f, 0.049099f, 0.000000f, -0.026785f, 0.000000f,
+    0.014094f, 0.000000f, -0.006730f, 0.000000f, 0.002937f, 0.000000f,
+    -0.001700f};
+float mic_pcm[MIC_BLOCK]; // zadnjih 10 ms zvoka, od -1 do 1
+float mic_peak;           // najvecja absolutna vrednost v mic_pcm
+
+#define MIC_BLOCK 80   // stevilo vzorcev zvoka v 10 ms (8000 na sekundo)
 
 /* USER CODE END PV */
 
@@ -236,20 +249,102 @@ void ImuTask(void *params) {
         }
     }
 }
+
+// Cascaded Integrator–Comb filter 4. reda - 64 PDM bitov je 1 vzorec pri 16 kHz
+// vzame 64 1/0 pogleda kerih je vec in nardi stevilko ce jih je pol pol je 0
+// pred tem prihaja po 1M bitov na sekundo za tem 16.000 na sec potrebnih pa je 8000 za spektograme
+float mic_cic(const uint16_t *pdm) {
+  // integrator - 4 tekoce vsote
+    static uint32_t integ[4];
+    // vrednost prejsnjega stanje
+    static uint32_t comb[4];
+
+    // dela na kopijah ker je hitrejs
+    uint32_t i0 = integ[0], i1 = integ[1], i2 = integ[2], i3 = integ[3];
+
+    for(int w = 0; w < 4; w++) {
+        uint32_t word = pdm[w];
+        for(int bit = 15; bit >= 0; bit--) { // MSB je prvi po casu
+            i0 += ((word >> bit) & 1) * 2 - 1; 
+            i1 += i0; // vsaka vsota sesteva prejnsjo
+            i2 += i1;
+            i3 += i2;
+        }
+    }
+    //shranjenje vsote za naslednji klic
+    integ[0] = i0;
+    integ[1] = i1;
+    integ[2] = i2;
+    integ[3] = i3;
+
+    // trenutna vsota
+    uint32_t v = i3;
+    for(int k = 0; k < 4; k++) {
+      // vzemi prejnsjo vrednost
+        uint32_t prev = comb[k];
+        // hrani trenutno za naprej
+        comb[k] = v;
+        // odsteje prejsno da je samo nova
+        v -= prev;
+    }
+    return (float)(int32_t)v / 16777216.0f; // normalizaacija na -1 1 z 64^4
+}
+
+
+// 640 bitov PDM v 80 vzorcev zvoka pri 8 kHz
+// pulse density modulation v pulse code modulation - iz gostote enk v stevilke
+void mic_pdm_to_pcm(const uint16_t *pdm, float *pcm) {
+    static float hist[31]; // zadnji vzorci pri 16 kHz
+    static float prev_x, prev_y;
+
+    for(int n = 0; n < MIC_BLOCK; n++) {
+        // 2 oldest vzorca se zavrze in na konc doda 2 nova 
+        // cic da 16 000 vzorcv na sec potrebnih pa 8000 zato iz dveh vzorcev 1
+        memmove(&hist[0], &hist[2], (31 - 2) * sizeof(float));
+        hist[31 - 2] = mic_cic(&pdm[n * 8]);
+        hist[31 - 1] = mic_cic(&pdm[n * 8 + 4]);
+
+        // zadusi tone nad 4kHz 
+        float x = 0;
+        for(int k = 0; k < 31; k++) {
+            x += mic_fir[k] * hist[k];
+        }
+
+        // odstranimo enosmerno komponento mikrofona 
+        float y = x - prev_x + 0.97f * prev_y;
+        prev_x = x;
+        prev_y = y;
+        pcm[n] = y;
+    }
+}
+
 void MicTask(void *params) {
-    if(HAL_I2S_Receive_DMA(&hi2s2, pdm_buf, 2 * MIC_PDM_HALF) != HAL_OK) {
+  // PDM buffer - buf z zapisom v obliki 0 1
+  // 10 ms PDM podatkov (640 * 16 bitov pri 1.024 MHz)
+  if(HAL_I2S_Receive_DMA(&hi2s2, pdm_buf, 2 * 640) != HAL_OK) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         vTaskDelete(NULL);
-    }
+  }
 
     for(;;) {
         // dma zbudi task vsakih 10 ms
         if(ulTaskNotifyTake(pdTRUE, portMAX_DELAY) > 1) {
             mic_overrun_count++;
         }
-        const uint16_t *pdm = &pdm_buf[mic_half * MIC_PDM_HALF];
-        //obdelava se pride
-        (void)pdm;
+        // 640 - polovica velikosti DMA
+        const uint16_t *pdm = &pdm_buf[mic_half * 640];
+         // bite iz mikrofona pretvorimo v zvok
+        mic_pdm_to_pcm(pdm, mic_pcm);
+
+        // poiscemo najglasnejsi vzorec v bloku
+        float peak = 0;
+        for(int i = 0; i < MIC_BLOCK; i++) {
+            if(fabsf(mic_pcm[i]) > peak) { // fabsf - absolutna vrednost
+                peak = fabsf(mic_pcm[i]);
+            }
+        }
+        mic_peak = peak;
+
         mic_block_count++;
     }
 }
