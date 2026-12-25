@@ -46,6 +46,11 @@ typedef struct {
 #define MIC_BLOCK 80     // stevilo vzorcev zvoka v 10 ms (8000 na sekundo)
 #define MIC_GAIN 7.8125f // ojacanje 
 
+// en blok zvoka gre v vrsto - 10 ms, 1 bajt na vzorec
+typedef struct {
+    int8_t samples[MIC_BLOCK];
+} mic_block_t;
+
 
 /* USER CODE END PD */
 
@@ -105,7 +110,8 @@ uint32_t mic_overrun_count;         // ce mictask zamudi
 float mic_pcm[MIC_BLOCK]; // zadnjih 10 ms zvoka, od -1 do 1
 float mic_peak;           // najvecja absolutna vrednost v mic_pcm
 
-
+QueueHandle_t mic_queue; // bloki zvoka cakajo na PacketTask
+uint32_t mic_dropped;    // bloki ki niso prisli v vrsto krje polna
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -271,12 +277,12 @@ float mic_cic(const uint16_t *pdm) {
     return (float)(int32_t)v / 2097152.0f; // 128^3 - na -1 1
 }
 
-// 640 besed PDM v 80 vzorcev zvoka pri 8 kHz
+// 640 besed PDM v 80 vzorcev zvoka na 10sec
 // pulse density modulation v pulse code modulation - iz gostote enk v stevilke
 void mic_pdm_to_pcm(const uint16_t *pdm, float *pcm) {
     static float prev_x, prev_y;
 
-    for(int n = 0; n < MIC_BLOCK; n++) {
+    for(int n = 0; n < MIC_BLOCK; n++) {    
         float x = mic_cic(&pdm[n * 8]) * MIC_GAIN;
 
         // odstranimo stalni zamik mikrofona, da je tisina na 0
@@ -285,6 +291,31 @@ void mic_pdm_to_pcm(const uint16_t *pdm, float *pcm) {
         prev_y = y;
         pcm[n] = y;
     }
+}
+
+// A-law - vzorec zvoka stisne na 1 bajt
+// Python ga dekodira v src/preprocessing/alaw.py
+int8_t alaw_encode(float x) {
+    // iz -1 do 1 na 16-bitno obmocje
+    int32_t v = (int32_t)(x * 32768.0f);
+    int32_t velikost = v < 0 ? -v : v; // velikost brez predznaka
+    if(velikost > 32767) {
+        velikost = 32767;
+    }
+
+    // v katerem od 8 obmocij glasnosti je vzorec - velikosti 255, 511, 1023, ... 32767 - razlicni koraki
+    int32_t segment = 0;
+    // povecuje segment dokler vzorec ne pade v pravo obmocje
+    while(velikost > (256 << segment) - 1) {
+        segment++;
+    }
+
+    // znotraj obmocja ostanejo samo 4 biti
+    int32_t shift = segment == 0 ? 4 : segment + 3; // koliko spodnjih bitov zavrzemo
+    // zlozi obmocje v zgornje 4 bite in korak v spodnje 4 
+    int32_t code = (segment << 4) | ((velikost >> shift) & 0x0F);
+
+    return (int8_t)(v < 0 ? -code : code);
 }
 
 void MicTask(void *params) {
@@ -312,6 +343,16 @@ void MicTask(void *params) {
                 peak = fabsf(mic_pcm[i]);
             }
         }
+
+        // stisnemo blok in ga damo v vrsto za PacketTask
+        mic_block_t block;
+        for(int i = 0; i < MIC_BLOCK; i++) {
+            block.samples[i] = alaw_encode(mic_pcm[i]);
+        }
+        if(xQueueSend(mic_queue, &block, 0) != pdPASS) {
+            mic_dropped++;
+        }
+
         mic_peak = peak;
 
         mic_block_count++;
@@ -498,6 +539,13 @@ int main(void)
     /* add queues, ... */
     imu_queue = xQueueCreate(32, sizeof(imu_sample_t));
     if(imu_queue == NULL) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
+
+    mic_queue = xQueueCreate(8, sizeof(mic_block_t)); // 8 blokov = 80 ms zvoka
+    if(mic_queue == NULL) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         while(1) {
         }
