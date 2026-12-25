@@ -92,8 +92,8 @@ uint32_t packet_gyro_count;
 uint32_t packet_acc_count;
 
 int16_t gyro_buf[32][3];
-uint8_t payload[256];
-uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 256
+uint8_t payload[600];
+uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 600
 uint8_t packet_counter;
 volatile uint8_t streaming; // 1 = PC zeli podatke
 uint32_t usb_busy_count;    // paketi, ki niso bili poslani
@@ -112,6 +112,9 @@ float mic_peak;           // najvecja absolutna vrednost v mic_pcm
 
 QueueHandle_t mic_queue; // bloki zvoka cakajo na PacketTask
 uint32_t mic_dropped;    // bloki ki niso prisli v vrsto krje polna
+
+int8_t mic_buf[4 * MIC_BLOCK]; // zvok za en paket - najvec 4 bloki
+uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -440,6 +443,33 @@ void PacketTask(void *params) {
 
             memcpy(&payload[len], acc_buf, data_size);
             len += data_size;
+        }
+
+        // iz vrste vzamemo bloke zvoka obicajno 2 na paket (20 ms)
+        // najvec 4 da mic_buf in payload ne gresta cez rob
+        uint16_t mic_n = 0;
+        for(int i = 0; i < 4; i++) {
+            if(xQueueReceive(mic_queue, &mic_buf[mic_n], 0) != pdPASS) {
+                break; // vrsta je prazna
+            }
+            mic_n += MIC_BLOCK;
+            packet_mic_count += MIC_BLOCK;
+        }
+
+        if(mic_n > 0) {
+            uint16_t size_field = mic_n - 1; // 1 bajt na vzorec
+
+            payload[len] = 4; // id: MIC
+            len++;
+            payload[len] = size_field & 0xFF; // spodnji bajt
+            len++;
+            payload[len] = size_field >> 8; // zgornji bajt
+            len++;
+            payload[len] = 0; // rezervirano
+            len++;
+
+            memcpy(&payload[len], mic_buf, mic_n);
+            len += mic_n;
         }
 
         if(len > 6 && streaming == 1) {
