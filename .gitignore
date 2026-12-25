@@ -57,3 +57,4 @@ docs/HANDOFF.md
 
 compile_commands.json
 .cache/
+firmware/.metadata/
