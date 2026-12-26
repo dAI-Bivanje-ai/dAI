@@ -597,7 +597,7 @@ int main(void)
         }
     }
 
-    if(xTaskCreate(MicTask, "MicTask", 256, NULL, 3, &mic_task_handle) != pdPASS) {
+    if(xTaskCreate(MicTask, "MicTask", 256, NULL, 6, &mic_task_handle) != pdPASS) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         while(1) {
         }
