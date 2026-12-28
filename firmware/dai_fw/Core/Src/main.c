@@ -25,6 +25,7 @@
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
 #include "queue.h"
+#include "stream_buffer.h"
 #include "task.h"
 #include "usbd_cdc_if.h"
 #include <math.h>
@@ -96,6 +97,9 @@ uint8_t payload[600];
 uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 600
 uint8_t packet_counter;
 volatile uint8_t streaming; // 1 = PC zeli podatke
+volatile uint8_t gyro_on = 1; // 0 = senzorja ne posiljamo na PC
+volatile uint8_t accel_on = 1;
+volatile uint8_t mic_on = 1;
 uint32_t usb_busy_count;    // paketi, ki niso bili poslani
 
 int16_t acc_buf[32][3];
@@ -110,11 +114,15 @@ uint32_t mic_overrun_count;         // ce mictask zamudi
 float mic_pcm[MIC_BLOCK]; // zadnjih 10 ms zvoka, od -1 do 1
 float mic_peak;           // najvecja absolutna vrednost v mic_pcm
 
+StreamBufferHandle_t cmd_stream;
 QueueHandle_t mic_queue; // bloki zvoka cakajo na PacketTask
 uint32_t mic_dropped;    // bloki ki niso prisli v vrsto krje polna
 
 int8_t mic_buf[4 * MIC_BLOCK]; // zvok za en paket - najvec 4 bloki
 uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
+
+uint32_t cmd_byte_count;
+char last_cmd[64]; // zadnji cel ukaz, za preverjanje v gdb
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -411,7 +419,7 @@ void PacketTask(void *params) {
         }
 
         uint16_t len = 6; // prvih 6 bajtov je za cas in velikost
-        if(gyro_n > 0) {
+        if(gyro_n > 0 && gyro_on == 1) {
             uint16_t data_size = gyro_n * 6; // x, y, z po 2 bajta
             uint16_t size_field = data_size - 1;
 
@@ -428,7 +436,7 @@ void PacketTask(void *params) {
             len += data_size;
         }
 
-        if(acc_n > 0) {
+        if(acc_n > 0 && accel_on == 1) {
             uint16_t data_size = acc_n * 6;
             uint16_t size_field = data_size - 1;
 
@@ -456,7 +464,7 @@ void PacketTask(void *params) {
             packet_mic_count += MIC_BLOCK;
         }
 
-        if(mic_n > 0) {
+        if(mic_n > 0 && mic_on == 1) {
             uint16_t size_field = mic_n - 1; // 1 bajt na vzorec
 
             payload[len] = 4; // id: MIC
@@ -507,6 +515,48 @@ void PacketTask(void *params) {
             packet_counter++;
             if(packet_counter > 253) {
                 packet_counter = 0;
+            }
+        }
+    }
+}
+
+void CmdTask(void *params) {
+    uint8_t byte;
+
+    char line[64];
+    uint8_t len = 0;
+    for(;;) {
+        xStreamBufferReceive(cmd_stream, &byte, 1, portMAX_DELAY);
+        cmd_byte_count++;
+        if(byte == '\n') {
+            line[len] = '\0'; // konec besedila
+            strcpy(last_cmd, line);
+
+            if(strcmp(line, "STREAM") == 0) {
+                streaming = 1;
+            } else if(strcmp(line, "OFF") == 0) {
+                streaming = 0;
+            } else if(strcmp(line, "CONFIG gyro 1") == 0) {
+                gyro_on = 1;
+            } else if(strcmp(line, "CONFIG gyro 0") == 0) {
+                gyro_on = 0;
+            } else if(strcmp(line, "CONFIG accel 1") == 0) {
+                accel_on = 1;
+            } else if(strcmp(line, "CONFIG accel 0") == 0) {
+                accel_on = 0;
+            } else if(strcmp(line, "CONFIG mic 1") == 0) {
+                mic_on = 1;
+            } else if(strcmp(line, "CONFIG mic 0") == 0) {
+                mic_on = 0;
+            }
+
+            len = 0;
+        } else if(byte == '\r') {
+
+        } else {
+            if(len < 63) {
+                line[len] = byte;
+                len++;
             }
         }
     }
@@ -580,6 +630,13 @@ int main(void)
         while(1) {
         }
     }
+
+    cmd_stream = xStreamBufferCreate(128, 1);
+    if(cmd_stream == NULL) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -607,6 +664,12 @@ int main(void)
         xTaskCreate(PacketTask, "PacketTask", 256, NULL, 4, NULL);
 
     if(packet_ok != pdPASS) {
+        HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
+        while(1) {
+        }
+    }
+
+    if(xTaskCreate(CmdTask, "CmdTask", 256, NULL, 2, NULL) != pdPASS) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         while(1) {
         }

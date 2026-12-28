@@ -23,6 +23,8 @@
 
 /* USER CODE BEGIN INCLUDE */
 #include <string.h>
+#include "FreeRTOS.h"
+#include "stream_buffer.h"
 /* USER CODE END INCLUDE */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -109,7 +111,7 @@ uint8_t UserTxBufferFS[APP_TX_DATA_SIZE];
 extern USBD_HandleTypeDef hUsbDeviceFS;
 
 /* USER CODE BEGIN EXPORTED_VARIABLES */
-extern volatile uint8_t streaming;
+extern StreamBufferHandle_t cmd_stream;
 /* USER CODE END EXPORTED_VARIABLES */
 
 /**
@@ -261,13 +263,11 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-    if(*Len >= 6 && memcmp(Buf, "STREAM", 6) == 0) {
-        streaming = 1;
-    } else if(*Len >= 3 && memcmp(Buf, "OFF", 3) == 0) {
-        streaming = 0;
-    }
     USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
+    BaseType_t woken = pdFALSE;
+    xStreamBufferSendFromISR(cmd_stream, Buf, *Len, &woken);
     USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+    portYIELD_FROM_ISR(woken);
     return (USBD_OK);
   /* USER CODE END 6 */
 }
