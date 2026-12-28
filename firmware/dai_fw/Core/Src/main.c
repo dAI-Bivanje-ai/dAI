@@ -520,6 +520,20 @@ void PacketTask(void *params) {
     }
 }
 
+// odgovor na ukaz - med streamom ga ne posljemo, da se ne pomesa s paketi
+void send_reply(const char *text) {
+    if(streaming == 1) {
+        return;
+    }
+    // ce USB se posilja, pocakamo 1 ms in poskusimo znova
+    for(int i = 0; i < 20; i++) {
+        if(CDC_Transmit_FS((uint8_t *)text, strlen(text)) == USBD_OK) {
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+
 void CmdTask(void *params) {
     uint8_t byte;
 
@@ -533,21 +547,35 @@ void CmdTask(void *params) {
             strcpy(last_cmd, line);
 
             if(strcmp(line, "STREAM") == 0) {
+                send_reply("OK: Streaming started\r\n");
                 streaming = 1;
             } else if(strcmp(line, "OFF") == 0) {
                 streaming = 0;
+                send_reply("OK: Streaming stopped\r\n");
             } else if(strcmp(line, "CONFIG gyro 1") == 0) {
                 gyro_on = 1;
+                send_reply("OK: Gyroscope enabled\r\n");
             } else if(strcmp(line, "CONFIG gyro 0") == 0) {
                 gyro_on = 0;
+                send_reply("OK: Gyroscope disabled\r\n");
             } else if(strcmp(line, "CONFIG accel 1") == 0) {
                 accel_on = 1;
+                send_reply("OK: Accelerometer enabled\r\n");
             } else if(strcmp(line, "CONFIG accel 0") == 0) {
                 accel_on = 0;
+                send_reply("OK: Accelerometer disabled\r\n");
             } else if(strcmp(line, "CONFIG mic 1") == 0) {
                 mic_on = 1;
+                send_reply("OK: Microphone enabled\r\n");
             } else if(strcmp(line, "CONFIG mic 0") == 0) {
                 mic_on = 0;
+                send_reply("OK: Microphone disabled\r\n");
+            } else if(strcmp(line, "CONFIG mag 0") == 0) {
+                send_reply("OK: Magnetometer disabled\r\n"); // vedno izklopljen
+            } else if(strncmp(line, "CONFIG", 6) == 0) {
+                send_reply("ERROR: Usage: CONFIG <gyro|accel|mic> <0|1>\r\n");
+            } else if(len > 0) {
+                send_reply("ERROR: Unknown command\r\n");
             }
 
             len = 0;
