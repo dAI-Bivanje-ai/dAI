@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "cmsis_os.h"
+#include "portmacro.h"
 #include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -100,7 +101,9 @@ uint32_t packet_acc_count;
 
 int16_t gyro_buf[32][3];
 uint8_t payload[600];
-uint8_t packet[3 + 2 * sizeof(payload)]; // 3 bajti glave + najvec 2 * 600
+usb_msg_t packet; // paket, ki ga sestavlja PacketTask
+usb_msg_t tx_msg; // paket, ki ga UsbTxTask posilja
+uint32_t usb_dropped;
 uint8_t packet_counter;
 volatile uint8_t streaming;   // 1 = PC zeli podatke
 volatile uint8_t gyro_on = 1; // 0 = senzorja ne posiljamo na PC
@@ -129,6 +132,7 @@ uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
 
 uint32_t cmd_byte_count;
 char last_cmd[64]; // zadnji cel ukaz, za preverjanje v gdb
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -499,25 +503,25 @@ void PacketTask(void *params) {
             memcpy(&payload[len], &crc, 2);
             len += 2;
 
-            packet[0] = 0xFF;
-            packet[1] = 0xFF;
-            packet[2] = packet_counter;
-            uint16_t packet_len = 3; // indeks naslednjega prostega bajta
+            packet.data[0] = 0xFF;
+            packet.data[1] = 0xFF;
+            packet.data[2] = packet_counter;
+            packet.len = 3; // indeks naslednjega prostega bajta
 
             for(int i = 0; i < len; i++) {
                 if(payload[i] == 0xFF || payload[i] == 0xFE) {
-                    packet[packet_len] = 0xFE;
-                    packet_len++;
-                    packet[packet_len] = payload[i] ^ 0xFE;
-                    packet_len++;
+                    packet.data[packet.len] = 0xFE;
+                    packet.len++;
+                    packet.data[packet.len] = payload[i] ^ 0xFE;
+                    packet.len++;
                 } else {
-                    packet[packet_len] = payload[i];
-                    packet_len++;
+                    packet.data[packet.len] = payload[i];
+                    packet.len++;
                 }
             }
 
-            if(CDC_Transmit_FS(packet, packet_len) != USBD_OK) {
-                usb_busy_count++;
+            if(xQueueSend(usb_queue, &packet, 0) != pdPASS) {
+                usb_dropped++;
             }
 
             packet_counter++;
@@ -531,7 +535,10 @@ void PacketTask(void *params) {
 // edini task, ki posilja po USB
 void UsbTxTask(void *params) {
     for(;;) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        xQueueReceive(usb_queue, &tx_msg, portMAX_DELAY);
+        if(CDC_Transmit_FS(tx_msg.data, tx_msg.len) != USBD_OK) {
+            usb_busy_count++;
+        }
     }
 }
 
