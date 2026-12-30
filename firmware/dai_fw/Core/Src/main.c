@@ -20,6 +20,8 @@
 #include "main.h"
 #include "cmsis_os.h"
 #include "portmacro.h"
+#include "projdefs.h"
+#include "stm32f4xx_hal_gpio.h"
 #include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -114,6 +116,7 @@ uint32_t usb_busy_count; // paketi, ki niso bili poslani
 int16_t acc_buf[32][3];
 
 TaskHandle_t mic_task_handle;
+TaskHandle_t usb_tx_task_handle;
 uint16_t pdm_buf[2 * 640];  // DMA pise v krogu - 2 polovici po 10 ms
 volatile uint8_t mic_half;  // katera polovica je pripravljena 0 al 1
 uint32_t mic_block_count;   // obdelane polovice - 100 na s
@@ -132,6 +135,8 @@ uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
 
 uint32_t cmd_byte_count;
 char last_cmd[64]; // zadnji cel ukaz, za preverjanje v gdb
+//
+volatile uint8_t recording; // flag za gledanje ali snemamo na OpenLog ali ne
 
 /* USER CODE END PV */
 
@@ -399,11 +404,29 @@ uint16_t crc16(const uint8_t *data, uint16_t n) {
     return crc;
 }
 
+// vsak nov pritisk modrega gumba vklopi ali izklopi snemanje
+void check_button(void) {
+    static uint8_t was_pressed = 0; // static, da si zapomni prejsnji klic
+    uint8_t pressed = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0);
+
+    if(pressed == 1 && was_pressed == 0) {
+        if(recording == 0) {
+            recording = 1;
+            HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_SET);
+        } else {
+            recording = 0;
+            HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin, GPIO_PIN_RESET);
+        }
+    }
+    was_pressed = pressed;
+}
+
 void PacketTask(void *params) {
     TickType_t last_wake = xTaskGetTickCount();
 
     for(;;) {
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
+        check_button();
 
         uint16_t gyro_n = 0;
         uint16_t acc_n = 0;
@@ -536,7 +559,10 @@ void PacketTask(void *params) {
 void UsbTxTask(void *params) {
     for(;;) {
         xQueueReceive(usb_queue, &tx_msg, portMAX_DELAY);
-        if(CDC_Transmit_FS(tx_msg.data, tx_msg.len) != USBD_OK) {
+        ulTaskNotifyTake(pdTRUE, 0); // pobrisemo staro obvestilo
+        if(CDC_Transmit_FS(tx_msg.data, tx_msg.len) == USBD_OK) {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+        } else {
             usb_busy_count++;
         }
     }
@@ -544,16 +570,14 @@ void UsbTxTask(void *params) {
 
 // odgovor na ukaz - med streamom ga ne posljemo, da se ne pomesa s paketi
 void send_reply(const char *text) {
+    static usb_msg_t reply; // static, ker je prevelik za sklad CmdTask
+
     if(streaming == 1) {
         return;
     }
-    // ce USB se posilja, pocakamo 1 ms in poskusimo znova
-    for(int i = 0; i < 20; i++) {
-        if(CDC_Transmit_FS((uint8_t *)text, strlen(text)) == USBD_OK) {
-            return;
-        }
-        vTaskDelay(pdMS_TO_TICKS(1));
-    }
+    reply.len = strlen(text);
+    memcpy(reply.data, text, reply.len);
+    xQueueSend(usb_queue, &reply, pdMS_TO_TICKS(20));
 }
 
 void CmdTask(void *params) {
@@ -735,7 +759,8 @@ int main(void) {
         }
     }
 
-    if(xTaskCreate(UsbTxTask, "UsbTxTask", 256, NULL, 3, NULL) != pdPASS) {
+    if(xTaskCreate(UsbTxTask, "UsbTxTask", 256, NULL, 3, &usb_tx_task_handle) !=
+       pdPASS) {
         HAL_GPIO_WritePin(LD5_GPIO_Port, LD5_Pin, GPIO_PIN_SET);
         while(1) {
         }
