@@ -93,6 +93,7 @@ uint32_t gyro_irq_count;     // wake upi, ki so nastali zaradi prekinitev
 uint32_t gyro_timeout_count; // wake upi, ki so nastali zaradi timeouta (mogli
                              // bi bit 0)
 uint8_t acc_id;
+uint8_t mag_mode; // spodnja bita 11 = magnetometer spi
 int16_t acc_xyz[3];
 uint32_t acc_count;
 
@@ -203,6 +204,18 @@ uint8_t acc_read(uint8_t reg) {
     return val;
 }
 
+// magnetometer je v istem cipu kot pospeskomer, ima pa svoj I2C naslov
+void mag_write(uint8_t reg, uint8_t value) {
+    HAL_I2C_Mem_Write(&hi2c1, 0x1E << 1, reg, I2C_MEMADD_SIZE_8BIT, &value, 1,
+                      10);
+}
+
+uint8_t mag_read(uint8_t reg) {
+    uint8_t val = 0;
+    HAL_I2C_Mem_Read(&hi2c1, 0x1E << 1, reg, I2C_MEMADD_SIZE_8BIT, &val, 1, 10);
+    return val;
+}
+
 uint8_t acc_read_xyz(void) {
     uint8_t data[7];
 
@@ -237,6 +250,10 @@ void ImuTask(void *params) {
     acc_id = acc_read(0x0F);
     acc_write(0x23, 0x88);
     acc_write(0x20, 0x47);
+
+    mag_write(0x60, 0x03); // magnetometra ne rabimo, spi (LSM303AGR)
+    mag_mode = mag_read(0x60);
+
     TickType_t last_acc = xTaskGetTickCount();
 
     for(;;) {
