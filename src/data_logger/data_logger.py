@@ -221,6 +221,19 @@ class DataLogger:
                 else:
                     samples = np.frombuffer(chunk_data, dtype=np.int8).tolist()
 
+            elif compressed == 1:
+                # najprej vsi x, potem vsi y, potem vsi z
+                values = decompress(chunk_data, 16)
+                n = len(values) // 3
+
+                x_values = values[:n]
+                y_values = values[n : 2 * n]
+                z_values = values[2 * n :]
+
+                samples = []
+                for i in range(n):
+                    samples.append((x_values[i], y_values[i], z_values[i]))
+
             else:
                 samples = []
                 for i in range(0, chunk_size, 6):

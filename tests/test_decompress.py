@@ -47,3 +47,14 @@ def test_compressed_mic_packet():
     packets = parser.feed(make_packet(1, 1234, chunk) + SYNC)
 
     assert packets[0]["chunks"][4] == [10, 12, 11]
+
+
+def test_compressed_gyro_packet():
+    data = bytes.fromhex("02f11a4f400b0f1403ae80d9d004d2fc")
+    # zadnji bajt glave: 1 = stisnjeno
+    chunk = b"\x01" + struct.pack("<H", len(data) - 1) + b"\x01" + data
+
+    parser = LivePacketParser()
+    packets = parser.feed(make_packet(1, 1234, chunk) + SYNC)
+
+    assert packets[0]["chunks"][1] == [(753, 706, 59), (757, 729, -18), (750, 494, -4)]
