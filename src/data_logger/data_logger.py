@@ -19,6 +19,8 @@ from src.config import (
     STM32_VID,
 )
 
+from src.preprocessing.decompress import decompress
+
 
 class DataLogger:
     """Razred za branje in parsanje binarnih podatkov s plošče STM32."""
@@ -210,10 +212,14 @@ class DataLogger:
         while pos < len(chunks_data):
             chunk_id = chunks_data[pos]
             chunk_size = struct.unpack("<H", chunks_data[pos + 1 : pos + 3])[0] + 1
+            compressed = chunks_data[pos + 3]  # 0 = surovo, 1 = stisnjeno
             chunk_data = chunks_data[pos + 4 : pos + 4 + chunk_size]
 
             if chunk_id == CHUNK_ID_MIC:
-                samples = np.frombuffer(chunk_data, dtype=np.int8).tolist()
+                if compressed == 1:
+                    samples = decompress(chunk_data, 8)
+                else:
+                    samples = np.frombuffer(chunk_data, dtype=np.int8).tolist()
 
             else:
                 samples = []

@@ -14,6 +14,7 @@ import serial
 import serial.tools.list_ports
 
 from src.config import (
+    COMPRESSION_ON,
     SERIAL_BAUDRATE,
     SERIAL_COMMAND_DELAY_SECONDS,
     SERIAL_READ_SIZE,
@@ -137,6 +138,13 @@ class LiveSerialReader:
 
         # Vklopimo mikrofon
         self.connection.write(b"CONFIG mic 1\r\n")
+        time.sleep(SERIAL_COMMAND_DELAY_SECONDS)
+
+        # ukaz pošljemo vedno, ker si STM32 zapomni prejšnjo nastavitev
+        if COMPRESSION_ON:
+            self.connection.write(b"CONFIG comp 1\r\n")
+        else:
+            self.connection.write(b"CONFIG comp 0\r\n")
         time.sleep(SERIAL_COMMAND_DELAY_SECONDS)
 
         # počistimo stare podatke v bufferju

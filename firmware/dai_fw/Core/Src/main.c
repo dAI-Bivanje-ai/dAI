@@ -27,6 +27,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
+#include "compress.h"
 #include "queue.h"
 #include "stream_buffer.h"
 #include "task.h"
@@ -132,6 +133,8 @@ QueueHandle_t usb_queue;
 uint32_t mic_dropped; // bloki ki niso prisli v vrsto krje polna
 
 int8_t mic_buf[4 * MIC_BLOCK]; // zvok za en paket - najvec 4 bloki
+volatile uint8_t compression_on = 0;
+int16_t mic_input[320];
 uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
 
 uint32_t cmd_byte_count;
@@ -517,7 +520,27 @@ void PacketTask(void *params) {
         }
 
         if(mic_n > 0 && mic_on == 1) {
-            uint16_t size_field = mic_n - 1; // 1 bajt na vzorec
+            const void *data = mic_buf;
+            uint16_t data_size = mic_n; // 1 bajt na vzorec
+            uint8_t compressed = 0;
+
+            if(compression_on == 1) {
+                // compress() sprejme int16_t
+                for(int i = 0; i < mic_n; i++) {
+                    mic_input[i] = mic_buf[i];
+                }
+
+                int compressed_size = compress(mic_input, mic_n, 8);
+
+                // ce stiskanje ne pomaga, posljemo surove vzorce
+                if(compressed_size < mic_n) {
+                    data = output;
+                    data_size = compressed_size;
+                    compressed = 1;
+                }
+            }
+
+            uint16_t size_field = data_size - 1;
 
             payload[len] = 4; // id: MIC
             len++;
@@ -525,11 +548,11 @@ void PacketTask(void *params) {
             len++;
             payload[len] = size_field >> 8; // zgornji bajt
             len++;
-            payload[len] = 0; // rezervirano
+            payload[len] = compressed; // 0 = surovo, 1 = stisnjeno
             len++;
 
-            memcpy(&payload[len], mic_buf, mic_n);
-            len += mic_n;
+            memcpy(&payload[len], data, data_size);
+            len += data_size;
         }
 
         if(len > 6 && streaming == 1) {
@@ -635,8 +658,15 @@ void CmdTask(void *params) {
                 send_reply("OK: Microphone disabled\r\n");
             } else if(strcmp(line, "CONFIG mag 0") == 0) {
                 send_reply("OK: Magnetometer disabled\r\n"); // vedno izklopljen
-            } else if(strncmp(line, "CONFIG", 6) == 0) {
-                send_reply("ERROR: Usage: CONFIG <gyro|accel|mic> <0|1>\r\n");
+            }  else if(strcmp(line, "CONFIG comp 1") == 0) {
+                compression_on = 1;
+                send_reply("OK: Compression enabled\r\n");
+            }  else if(strcmp(line,"CONFIG comp 0") == 0) {
+                compression_on = 0;
+                send_reply("OK: Compression disabled\r\n");
+            }
+            else if(strncmp(line, "CONFIG", 6) == 0) {
+                send_reply("ERROR: Usage: CONFIG <gyro|accel|mic|comp> <0|1>\r\n");
             } else if(len > 0) {
                 send_reply("ERROR: Unknown command\r\n");
             }
