@@ -37,7 +37,7 @@ SERIAL_STREAM_DELAY_SECONDS = 0.5  # po OFF in po STREAM
 SERIAL_RECONNECT_DELAY_SECONDS = 1
 
 # ali naj STM32 stisne podatke, preden jih pošlje
-COMPRESSION_ON = False
+COMPRESSION_ON = True
 
 
 # paketi, ki jih pošilja STM32
