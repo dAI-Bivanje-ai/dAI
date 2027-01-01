@@ -135,6 +135,7 @@ uint32_t mic_dropped; // bloki ki niso prisli v vrsto krje polna
 int8_t mic_buf[4 * MIC_BLOCK]; // zvok za en paket - najvec 4 bloki
 volatile uint8_t compression_on = 0;
 int16_t mic_input[320];
+int16_t imu_input[32 * 3]; // vsi x, potem vsi y, potem vsi z
 uint32_t packet_mic_count;     // vzorci poslani  v pakete - 8000 na sekundo
 
 uint32_t cmd_byte_count;
@@ -441,19 +442,34 @@ void check_button(void) {
     was_pressed = pressed;
 }
 
+// x y z x y z -> x x y y z z, da so sosednje vrednosti podobne
+void order_by_axis(int16_t samples[][3], int n) {
+    int index = 0;
+
+    for(int axis = 0; axis < 3; axis++) {
+        for(int i = 0; i < n; i++) {
+            imu_input[index] = samples[i][axis];
+            index++;
+        }
+    }
+}
+
 void PacketTask(void *params) {
     TickType_t last_wake = xTaskGetTickCount();
+
+    // zunaj zanke, ker se vzorci nabirajo vec krogov
+    uint16_t gyro_n = 0;
+    uint16_t acc_n = 0;
+    uint8_t imu_rounds = 0;
 
     for(;;) {
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
         check_button();
 
-        uint16_t gyro_n = 0;
-        uint16_t acc_n = 0;
         imu_sample_t s;
 
-        // najvec 32 vzorcev na krog, da tabeli ne greta cez rob
-        for(int i = 0; i < 32; i++) {
+        // najvec 32 vzorcev skupaj, da tabeli in payload ne gredo cez rob
+        while(gyro_n + acc_n < 32) {
             if(xQueueReceive(imu_queue, &s, 0) != pdPASS) {
                 break; // vrsta je prazna
             }
@@ -473,9 +489,36 @@ void PacketTask(void *params) {
             }
         }
 
+        uint8_t send_imu = 0;
+        if(compression_on == 1) {
+            // vzorce nabiramo 5 krogov (100 ms), potem jih posljemo
+            imu_rounds++;
+            if(imu_rounds == 5) {
+                send_imu = 1;
+            }
+        } else {
+            // brez kompresije jih posljemo vsak krog
+            send_imu = 1;
+        }
+
         uint16_t len = 6; // prvih 6 bajtov je za cas in velikost
-        if(gyro_n > 0 && gyro_on == 1) {
+        if(send_imu == 1 && gyro_n > 0 && gyro_on == 1) {
+            const void *data = gyro_buf;
             uint16_t data_size = gyro_n * 6; // x, y, z po 2 bajta
+            uint8_t compressed = 0;
+
+            if(compression_on == 1) {
+                order_by_axis(gyro_buf, gyro_n);
+                int compressed_size = compress(imu_input, gyro_n * 3, 16);
+
+                // ce stiskanje ne pomaga, posljemo surove vzorce
+                if(compressed_size < data_size) {
+                    data = output;
+                    data_size = compressed_size;
+                    compressed = 1;
+                }
+            }
+
             uint16_t size_field = data_size - 1;
 
             payload[len] = 1; // id: GYRO
@@ -484,15 +527,30 @@ void PacketTask(void *params) {
             len++;
             payload[len] = size_field >> 8; // zgornji bajt
             len++;
-            payload[len] = 0; // rezervirano
+            payload[len] = compressed; // 0 = surovo, 1 = stisnjeno
             len++;
 
-            memcpy(&payload[len], gyro_buf, data_size);
+            memcpy(&payload[len], data, data_size);
             len += data_size;
         }
 
-        if(acc_n > 0 && accel_on == 1) {
-            uint16_t data_size = acc_n * 6;
+        if(send_imu == 1 && acc_n > 0 && accel_on == 1) {
+            const void *data = acc_buf;
+            uint16_t data_size = acc_n * 6; // x, y, z po 2 bajta
+            uint8_t compressed = 0;
+
+            if(compression_on == 1) {
+                order_by_axis(acc_buf, acc_n);
+                int compressed_size = compress(imu_input, acc_n * 3, 16);
+
+                // ce stiskanje ne pomaga, posljemo surove vzorce
+                if(compressed_size < data_size) {
+                    data = output;
+                    data_size = compressed_size;
+                    compressed = 1;
+                }
+            }
+
             uint16_t size_field = data_size - 1;
 
             payload[len] = 2; // id: ACC
@@ -501,11 +559,18 @@ void PacketTask(void *params) {
             len++;
             payload[len] = size_field >> 8;
             len++;
-            payload[len] = 0;
+            payload[len] = compressed;
             len++;
 
-            memcpy(&payload[len], acc_buf, data_size);
+            memcpy(&payload[len], data, data_size);
             len += data_size;
+        }
+
+        // poslano, zacnemo nabirati znova
+        if(send_imu == 1) {
+            gyro_n = 0;
+            acc_n = 0;
+            imu_rounds = 0;
         }
 
         // iz vrste vzamemo bloke zvoka obicajno 2 na paket (20 ms)
